@@ -1,67 +1,53 @@
-# V4 Availability & Recovery Readiness — #146
+# V4 availability and recovery readiness
 
-> เอกสารทบทวนความพร้อมใช้งาน จุดล้มเหลว ช่องทางตรวจปัญหา การสำรองข้อมูล/กู้คืน และข้อจำกัดด้านต้นทุนของระบบ CO-ED V4 (อ้างอิงสถานะโค้ด `main` และ Deployment Snapshot ล่าสุด — ไม่ใช่คำสั่ง Deploy หรืออนุมัติเปลี่ยนแปลง AWS)
+บันทึกสำหรับ [Issue #146](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/issues/146) ปรับจาก [PR #185](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/185) ด้วยหลักฐานของ [PR #186](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/186) และผลอ่าน AWS วันที่ 3 ธ.ค. 2569
 
-งาน [#146](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/issues/146) ภายใต้ Milestone V4
+## รุ่นและข้อจำกัดของระบบ
 
-## 1. สถานะอ้างอิง 4 ชั้น
+| รายการ | หลักฐานและขอบเขต |
+| --- | --- |
+| Application | อ่าน alias `coed-api:live` ได้ **17** และ Amplify job **39** เป็น `SUCCEED` เมื่อจบงานวันที่ 2 ธ.ค. เวลา 22:01 น. ตามเวลาไทย รุ่นที่เผยแพร่มาจาก `403e1418f648ad9d96ae12915ef127dd2a77c998` ตาม [บันทึก Deploy](current-deployment.md) |
+| ฐานข้อมูล | หลักฐานวันที่ 2 ธ.ค. ยืนยัน observed upgrade **025** หลัง trial/rollback, Apply และตรวจข้อมูลเดิม ส่วน `023/024` เป็นประวัติของรอบก่อน |
+| การสำรอง | AWS แสดง RDS `available`, `db.t4g.micro`, 20 GiB, Single-AZ, retention **1 วัน** และ deletion protection เปิดอยู่ จุดกู้คืนล่าสุดที่รายงานตอนตรวจคือ 3 ธ.ค. 2569 เวลา **02:48:38 น.** ตามเวลาไทย ตรวจพบว่า manual snapshot ก่อนอัปเกรด PR #175 ยัง `available` และเข้ารหัสอยู่ |
+| ผลต่อความพร้อมใช้งาน | Single-AZ อาจหยุดให้บริการเมื่อ AZ ขัดข้อง และ retention หนึ่งวันจำกัดช่วงที่จะกู้ย้อนหลัง การ Deploy ผ่าน Amplify เป็นแบบ manual ส่วนการอ่านข้อมูลกับการเปิดให้เขียนขึ้นกับรุ่นและ configuration ที่เข้ากับ schema |
 
-| ชั้น | สถานะที่ยืนยันได้ | แหล่งอ้างอิง |
+## ตรวจปัญหาและเลือกวิธีรับมือ
+
+| อาการ | ตรวจตามลำดับ | การรับมือ |
 | --- | --- | --- |
-| **Requirement** | ระบบต้องมีวิธีตรวจปัญหา หลักฐานการกู้คืน/รับมือ ข้อจำกัดที่ทีมยอมรับ และทางเลือกค่าใช้จ่าย | Issue [#146](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/issues/146) |
-| **Code** | รองรับ atomic transaction + `operation_id` + `expected_version` (`409`), guarded rollback, และ VPC Endpoint retry | [G03-V4-architecture](../architecture/G03-V4-architecture.md) |
-| **Deployment** | `coed-api:live` **16** (`38d5cd7`), `coed-tu-auth:live` **5**, `coed-tu-session-issuer:live` **4**, Amplify job **38** (auto-build ปิด), RDS `database-coed-postgres` (`023/024`) | [Current deployment](current-deployment.md) |
-| **Verification** | ผ่าน observed-schema trial-with-rollback + RDS snapshot ก่อนอัปเกรด และ operational smoke บน API 16 (ยังไม่มีการซ้อมกู้คืนจาก backup บน RDS production จริง) | [Current deployment](current-deployment.md), [PR #175 release](coordinator-review-results-release.md) |
+| หน้าเว็บโหลดไม่ครบ หรือแสดงข้อมูลจากคนละรุ่น | ตรวจสถานะ Amplify, `runtime-config.js`, HTTP status และ hash ของ asset ที่เสิร์ฟเทียบ release manifest | ใช้ bundle ที่ตรวจ hash แล้วและเข้ากับ backend ที่ใช้งาน ตรวจหน้าและเส้นทางหลักใหม่หลังดำเนินการ |
+| เข้าสู่ระบบไม่ได้ หรือ `401` / `403` | ตรวจ issuer/audience, บทบาทและ assignment, preflight/CORS และสถานะ TU broker หรือ Cognito ตามเส้นทางจริง | ใช้บัญชีตรวจรับของบทบาทที่เกี่ยวข้องและเก็บเวลาหรือ request ID ตรวจ authorization ตามขอบเขตของบัญชี |
+| API ช้า, `5xx` หรืออ่าน secret ไม่ผ่าน | ตรวจ Lambda Errors, Duration และ Throttles ใน CloudWatch, logs ของ API/issuer, RDS connections และการเชื่อมต่อ VPC endpoint | เทียบช่วงเวลาที่เริ่มผิดปกติกับ Deploy ล่าสุด แยกสาเหตุของ Lambda, DB และ endpoint ก่อนเสนอวิธีแก้ |
+| เขียนข้อมูลไม่ผ่าน `409` หรือเกิดคำสั่งซ้ำ | เทียบ operation ID, version ล่าสุด, สถานะและประวัติในรายละเอียดใบสมัคร | โหลดข้อมูลล่าสุดก่อนแก้ ใช้ operation ID เดิมเฉพาะการส่งซ้ำของคำสั่งเดิมตาม contract |
+| เปิดเอกสารไม่ได้หรือ URL หมดอายุ | ตรวจสถานะ S3, CORS, metadata ของไฟล์ และขอบเขตสิทธิ์ของรายการ | โหลดลิงก์ใหม่ผ่านหน้าที่มีสิทธิ์ และตรวจไฟล์จากฉบับที่ถูกส่งแล้ว |
 
----
+เมื่อส่งต่อเหตุขัดข้อง ให้บันทึกเวลาไทย บทบาท ชื่อรอบ ขั้นที่เกิดปัญหา รุ่นที่เสิร์ฟ และข้อความหรือรหัสข้อผิดพลาด โดยละ token, URL เอกสาร และข้อมูลส่วนตัว ดู [สัญญา API](../api/v4-coordinator-results.md) และ [ผลตรวจ #147](../evidence/v4-phase1-acceptance.md) สำหรับกรณี UI/API และคำสั่งซ้ำ
 
-## 2. จุดล้มเหลว (Failure Modes) และวิธีตรวจปัญหา
+## Rollback และการกู้ข้อมูล
 
-| ชั้นระบบ | จุดล้มเหลวที่อาจเกิด | ช่องทางตรวจปัญหา / Monitoring | การรับมือเบื้องต้น |
-| --- | --- | --- | --- |
-| **Frontend (Amplify)** | Asset mismatch, static hosting error หรือ build config ผิด | ตรวจ hash เทียบ `dist/` และสถานะ Amplify manual job; ตรวจ browser console / network status | Rollback ด้วยการ manual deploy bundle รุ่นก่อนที่ผ่านการตรวจแล้ว (Amplify auto-build ปิดอยู่เพื่อกัน deploy โดยไม่ตั้งใจ) |
-| **API Gateway (HTTP API)** | `401` / `403` จาก JWT authorizer, CORS origin mismatch, หรือ `5xx` | ตรวจ HTTP status และ CORS preflight (`OPTIONS`) จาก client / smoke script | ตรวจ issuer/audience config ของ Cognito และ `config/v4-public.json`; ห้ามถอด authorizer เพื่อแก้ปัญหา |
-| **Compute (Lambda x3)** | Timeout (limit `28s`), concurrency throttle (reserved `30` บน `coed-api`), หรือ `tu-bridge` invoke error | CloudWatch Logs `/aws/lambda/coed-api` (retention 30 วัน), log ของ `coed-tu-auth` / `coed-tu-session-issuer` | ใช้ CloudWatch Logs ไล่ `operation_id` / error code; แยก loadtest stack ออกจาก production เพื่อไม่ให้กระทบโควตา production |
-| **Secrets & VPC Endpoint** | อ่าน DB/TU secret ไม่ผ่าน หรือ transient timeout จาก Interface Endpoint | Lambda startup/connection logs และผลทดสอบ retry | ใช้ retry mechanism (เช่นแนวทางที่ตรวจใน B2b) และตรวจ VPC Endpoint / SG โดยไม่ hardcode secret ลง env หรือ repo |
-| **Database (RDS PostgreSQL 16)** | `409 Conflict` จาก optimistic lock, connection saturation (`max_connections` บน `db.t4g.micro`), หรือ schema drift | PostgreSQL error logs, `schema_migrations` / observed upgrade history, และ atomic transaction logs | คำสั่งซ้ำด้วย `operation_id` เดิมจะคืนผลเดิม; payload ต่างกันหรือ stale version คืน `409`; ห้ามรัน `migrate` / `seed` / reset ทับ RDS |
-| **Storage (Private S3)** | Signed URL หมดอายุ (`300s` upload / `60s` download) หรือ CORS blocked | HTTP `403` จาก S3 และบันทึกการตรวจ file finalization บน backend | ออก signed URL ใหม่ภายใต้สิทธิ์เดิมและตรวจ gate ปิดรอบก่อน finalize |
+1. ผู้ดูแล Deploy ตรวจ alias, รุ่น frontend, migration และข้อมูลที่เขียนหลัง cutover ก่อนเลือกรุ่นกู้คืน รุ่น **16** คือรุ่น API ก่อนสลับไป 17 ที่บันทึกไว้ ส่วน **14** คือรุ่น browse-only ของรอบ PR #175 ให้ตรวจความเข้ากันได้กับ schema `025` และข้อมูลปัจจุบันก่อนเสนอการสลับจริง
+2. หากต้องพิสูจน์การกู้ RDS ให้เลือกจุดกู้คืน เป้าหมายเวลาฟื้นระบบ และวงเงิน ขออนุมัติเพื่อ restore ไปยัง instance แยก ตรวจ schema, checksum history, ข้อมูลตัวอย่างตามขอบเขต และสิทธิ์ของ runtime ก่อนเสนอ cutover ดู [ขั้นตอนตรวจรับการกู้คืน](v4-recovery-and-retirement.md)
+3. เมื่อ restore ใน AWS ผ่าน ให้บันทึกเวลาที่ใช้ เวลาของข้อมูลที่กู้ได้ ผล readback และสถานะการลบทรัพยากรทดสอบหลังจบ ปัจจุบันหลักฐาน AWS ครอบคลุมการมีจุดกู้คืนและ rollback trial ของ migration ส่วนการ restore จริงของ snapshot ชุดนี้ยังไม่มีผลตรวจรับ
 
----
+ซ้อมกู้ฐานซ้ำวันที่ 3 ธ.ค. ด้วย source `403e141` ใช้ `pg_dump -Fc` และ `pg_restore --exit-on-error` ระหว่างฐาน PostgreSQL 16 ชั่วคราวสองฐาน ผลเทียบต้นทางและปลายทางตรงกันทั้งรายการและ checksum ของ migration **18 รายการ**, ID รอบจำลอง **1 รายการ**, สถานะเปิดของ trigger ประกาศผล และคุณสมบัติ `SECURITY DEFINER` ของฟังก์ชัน ดู [บันทึกการกู้คืนเดิม](v4-recovery-and-retirement.md), [PR #175](coordinator-review-results-release.md) และ [Deploy #186](current-deployment.md) สำหรับหลักฐานคนละช่วงเวลา
 
-## 3. Backup, Recovery และ Deploy/Rollback
+## ค่าใช้จ่ายและผู้รับผิดชอบ
 
-1. **Application & Transaction Reliability:**
-   - คำสั่งเปลี่ยนสถานะและส่งใบสมัครใช้ **Atomic DB Transaction** ร่วมกับ `operation_id` และ `expected_version` (`409` optimistic lock) เพื่อป้องกันข้อมูลซ้ำหรือเขียนทับกันเมื่อมีคำสั่งพร้อมกัน ([V3 concurrency evidence](../evidence/v3-t03-workflow-transitions-concurrency.md))
-   - การส่งใบสมัคร Phase 1 บันทึก snapshot + delivery receipt + audit event แบบ atomic; หากไฟล์หรือ gate ไม่ผ่านจะไม่เปลี่ยนสถานะเป็น `SUBMITTED` ([Student intake verification](student-intake-verification.md))
-2. **Application Rollback (Lambda & Amplify):**
-   - `coed-api` ใช้ versioned Lambda alias (`live`) — ในรอบ PR #175 มี **version 14 (browse-only)** เตรียมไว้เป็น compatible rollback target ที่ปิด mutation gates แต่ยังอ่านข้อมูลได้ ([Current deployment](current-deployment.md))
-   - Frontend บน Amplify ใช้ manual deployment (job **38**) และปิด auto-build เพื่อบังคับให้ผ่าน review และ `build:v4` ก่อนเผยแพร่
-   - **ข้อจำกัดสำคัญ:** ห้าม rollback ย้อนไปใช้ API รุ่นเก่าที่เขียนทับข้อมูลใหม่ (เช่น ย้อนไป API4) หรือ restore DB ทับใบสมัคร/ผลการตรวจที่เกิดขึ้นแล้วโดยไม่มีแผนกู้คืนแยกเฉพาะ
-3. **Database Backup & Observed-Schema Rollback:**
-   - RDS `database-coed-postgres` เปิด **Automated Backups 1 วัน** และ **Deletion Protection**
-   - การอัปเกรด schema บน RDS (ล่าสุด `023/024`) ใช้ guarded operator ที่ทำ **trial-with-rollback** ใน transaction ก่อน Apply จริง และสร้าง snapshot สำรองไว้ (`coed-pr175-preupgrade-77894d95cdc5`) พร้อมลบ temporary IAM/Lambda cleanup หลังจบงาน ([PR #175 release](coordinator-review-results-release.md))
-   - **สิ่งที่ยังไม่เคยทดสอบ:** ยังไม่มีการซ้อม restore RDS snapshot ลง production จริง (หลีกเลี่ยงตามข้อจำกัดบัญชีและเพื่อรักษาข้อมูล pilot)
+ตรวจจาก [AWS Cost Explorer](https://console.aws.amazon.com/costmanagement/home#/cost-explorer) วันที่ 3 ธ.ค. 2569 สำหรับบัญชีโครงการ ช่วง **1–30 พ.ย. 2569 ตาม UTC** ใช้ Unblended costs และจัดกลุ่มตาม Charge type โดยรวมเครดิตและภาษี หน่วย USD
 
----
+| รายการในรายงาน | USD |
+| --- | ---: |
+| Usage | 33.15 |
+| Credit | -33.15 |
+| Tax | 0.00 |
+| รวมหลังเครดิต ตามความละเอียดที่รายงานแสดง | **0.00** |
 
-## 4. ผู้รับผิดชอบ ข้อจำกัดที่ทีมยอมรับ และทางเลือกด้านค่าใช้จ่าย
+ยอดนี้ครอบคลุมทั้งบัญชี Cost Explorer ไม่แสดงป้ายต้นทุนสำหรับแยกงานในช่วงนี้ รายงานระบุว่า resource-level data ยังไม่เปิดใช้ และนโยบายบัญชีปฏิเสธการอ่านรายการ Cost and Usage Reports และ Data Exports จึงยืนยันยอดแยก **Production / Loadtest** จากข้อมูลที่อ่านได้ไม่ได้ [ประมาณการของ Loadtest B1](loadtest-b1-infrastructure.md) กับ [บันทึกการปิดทรัพยากรหลังทดสอบ](../../scripts/loadtest/README.md#หลังเรียน) ใช้อธิบายขอบเขตของ Loadtest ได้ หากทีมมีรายงานต้นทุนรายทรัพยากรของช่วงนั้น ให้เพิ่มยอดที่ตรวจย้อนกลับได้และแยกค่าใช้จ่ายร่วม
 
-### ผู้ดำเนินการหลัก
-- **Owner / Deployment Operator:** ปพนพัชร์ (ตรวจ AWS Billing, อนุมัติ/ดำเนินการ deploy ตาม guarded manifest และดูแล snapshot/alias)
-- **Reliability & Automation Review:** รณกฤต และ ณัษฐภาคย์ (`#146` — ทบทวนจุดล้มเหลว, rollback gates และเอกสารความพร้อม)
-- **Load & Cost Analysis:** ภูริณัฐ (วิเคราะห์โหลด, baseline และตารางต้นทุน)
+| ทางเลือก | ประโยชน์และผลกระทบ |
+| --- | --- |
+| RDS Multi-AZ และ backup retention ที่ยาวขึ้น | ลดผลกระทบจากปัญหาใน AZ และเพิ่มช่วงกู้ย้อนหลัง ค่า instance, storage หรือ backup มีโอกาสเพิ่มตามรูปแบบที่เลือก |
+| RDS Proxy | ลดการเปิด connection ใหม่เมื่อโหลดมากขึ้น เพิ่มค่าบริการตามขนาดฐานและเวลาที่เปิดใช้ |
+| NAT Gateway | ช่วยให้ workload ใน private subnet เรียกภายนอกได้ เพิ่มค่าชั่วโมงและค่า data processing ระบบปัจจุบันแยก TU broker ตาม [architecture](../architecture/G03-V4-architecture.md) |
 
-### ข้อจำกัดด้านความพร้อมใช้งานที่ทีมยอมรับในระยะ Pilot
-1. **Single-AZ RDS (`db.t4g.micro`, 20 GiB gp3):** ยอมรับ downtime หากเกิดเหตุระดับ Availability Zone เพื่อลดค่าใช้จ่าย RDS ลงมากกว่า 50% ในช่วงทดลอง
-2. **Automated Backup 1 วัน:** ยอมรับ retention สั้นตามกรอบ Free Tier / งบโครงการ โดยอาศัย manual snapshot เพิ่มก่อนทำ schema upgrade สำคัญ
-3. **Access JWT Expiry & Finalized Round Lock:** ไม่มี refresh/reopen อัตโนมัติหลัง Committee finalize (`2569/1` finalize แล้วเมื่อ 9 พ.ย.) เพื่อรักษาความถูกต้องของผลการคัดเลือก
-4. **Manual Deployment Gate:** ลดความเสี่ยง deploy พลาดจาก push อัตโนมัติ แต่ต้องอาศัย operator ดำเนินการหลัง merge PR
-
-### ทางเลือกปรับปรุงและผลกระทบค่าใช้จ่าย
-
-| ทางเลือกที่พิจารณา | เหตุผลที่ยังไม่ใช้ใน Pilot | ผลกระทบถ้าเปิดใช้ในอนาคต |
-| --- | --- | --- |
-| **RDS Multi-AZ + Extended Backup Retention** | ค่าใช้จ่ายเพิ่มขึ้น ~2 เท่าสำหรับ workload ช่วง pilot | เพิ่ม High Availability ข้าม AZ และกู้คืนย้อนหลังได้หลายวัน |
-| **RDS Proxy** | คิดค่าใช้จ่ายรายชั่วโมงตลอดเวลา; ปัจจุบันใช้ `DB_POOL_MAX=1` + Lambda reserved concurrency `30` แทน | ลด connection churn เมื่อขยายจำนวน concurrent users สูงขึ้น |
-| **NAT Gateway สำหรับ Lambda** | ค่าใช้จ่ายคงที่สูง (~US$30+/เดือน + data transfer); ปัจจุบันแยก `coed-tu-auth` ออกเป็น Split TU Broker | ลดความซับซ้อนของการเรียก external API จากใน VPC |
-| **ยอด AWS Billing จริงของทีม (Prod + Loadtest)** | *(รอเติมตัวเลขจริงจาก AWS Billing ของบัญชีกลุ่ม `130165494095`)* | ใช้สรุปต้นทุนจริงต่อเดือนในรายงาน Final V7 |
+ปพนพัชร์ดูแลผลอ่าน AWS, Billing และการอนุมัติงานกู้คืน รณกฤตกับณัษฐภาคย์ดูแล runbook และตรวจผลกู้คืน ภูริณัฐดูแลข้อมูลต้นทุนและผล Loadtest งานแยกยอดย้อนหลังให้บันทึกสถานะพร้อมข้อจำกัดข้างต้น ส่วนการซ้อมกู้ RDS บน AWS ให้ติดตามตามขอบเขตและวงเงินที่ทีมอนุมัติร่วมกับ [#148](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/issues/148)
