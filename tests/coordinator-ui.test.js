@@ -56,7 +56,7 @@ test('Coordinator colors isolate a gray-white canvas and visible green read-only
 });
 test('missing documents, grades, and declarations are explicit and never fabricated',async()=>{
   const {root}=await setup({scenario:'missing-data'});expect(root.querySelector('[data-panel=grades]').textContent).toContain('—');
-  const docs=root.querySelector('[data-panel=documents]');expect(docs.querySelectorAll('.coord-badge--returned')).toHaveLength(2);expect(docs.querySelectorAll('button:disabled')).toHaveLength(4);
+  const docs=root.querySelector('[data-panel=documents]');expect(docs.querySelectorAll('tbody tr')).toHaveLength(3);expect(docs.querySelectorAll('.coord-badge--returned')).toHaveLength(1);expect(docs.querySelectorAll('button:disabled')).toHaveLength(2);
   expect(root.querySelectorAll('.coord-declarations input:not(:checked)')).toHaveLength(1);
 });
 test('whitespace-only searches are cleared before requesting the API',async()=>{

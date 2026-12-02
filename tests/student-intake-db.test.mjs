@@ -146,16 +146,17 @@ test('pending TU identity: actual019/020 database, real files, pilot gates and i
    assert.equal((await service.readiness(actor,app.id)).can_submit,false);
    await change('MANUAL_OPEN');assert.equal((await service.get(actor,app.id)).availability.can_edit,true);
   });
-  const payload={academic_criteria_acknowledgement:faculty.ID,curriculum:'66',name_prefix:'Mr',thai_full_name:'Synthetic Student',english_full_name:'Synthetic Student',contact_address:'Synthetic address',contact_phone:'0800000000',
+  const payload={academic_criteria_acknowledgement:faculty.ID,curriculum:'66',name_prefix:'นาย',thai_full_name:'นักศึกษา สมมติ',english_full_name:'Synthetic Student',contact_address:'Synthetic address',contact_phone:'0800000000',
    contact_email:'contact@example.invalid',major_group:'ACS',gpax:'3.2',declared_group_gpa:'3.0',gpax_reporting_term:'2/2568',interested_position_codes:['SOFTWARE'],skills_detail:'Synthetic skill',
-   guardian_name:'Synthetic contact',guardian_relationship:'Parent',guardian_address:'Synthetic address',guardian_phone:'0800000001',
+   guardian_name:'ผู้ปกครอง สมมติ',guardian_relationship:'มารดา',guardian_address:'Synthetic address',guardian_phone:'0800000001',
    selected_courses:{alternative:'CS216'},course_attempts:form.GROUPS['66'].map(g=>({code:g.length>1?'CS216':g[0],attempt:1,points:'3'})),
    additional_studies:{CS180:'ENROLLED',CS262:'STUDIED'},acknowledgements:Object.fromEntries(form.ACKNOWLEDGEMENTS.map(k=>[k,true]))};
-  await t.test('four real byte uploads finalize before policy exists; complete data is UNKNOWN not PASS',async()=>{
+  const docFilename=(kind,studentNumber)=>kind==='photo'?`${studentNumber}.png`:kind==='resume'?`CV-${studentNumber}.pdf`:`${studentNumber}.pdf`;
+  await t.test('three required real byte uploads finalize before policy exists; complete data is UNKNOWN not PASS',async()=>{
    app=await service.save(actor,app.id,{...command(),expected_policy_id:null,payload});
-   for(const kind of ['resume','transcript','conduct','photo']){
+   for(const kind of ['resume','transcript','photo']){
     const bytes=kind==='photo'?Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5l0AAAAASUVORK5CYII=','base64'):Buffer.from('%PDF-1.4\nSynthetic document only\n%%EOF\n');
-    const ticket=await service.beginUpload(actor,app.id,{...command(),kind,filename:kind+(kind==='photo'?'.png':'.pdf'),content_type:kind==='photo'?'image/png':'application/pdf',byte_size:bytes.length,checksum:createHash('sha256').update(bytes).digest('hex')});
+    const ticket=await service.beginUpload(actor,app.id,{...command(),kind,filename:docFilename(kind,identity.subject),content_type:kind==='photo'?'image/png':'application/pdf',byte_size:bytes.length,checksum:createHash('sha256').update(bytes).digest('hex')});
     await service.localContent(actor,app.id,ticket.ticket_id,bytes);
     if(kind==='resume'){await change('CLOSED');await assert.rejects(service.completeUpload(actor,app.id,ticket.ticket_id,command()),e=>e.statusCode===422);await change('MANUAL_OPEN');}
     if(kind==='photo'){
@@ -163,7 +164,7 @@ test('pending TU identity: actual019/020 database, real files, pilot gates and i
      store.readStaging=async(...args)=>{started();await resume;return original.apply(store,args);};
      try{const finishing=service.completeUpload(actor,app.id,ticket.ticket_id,command());await reading;
       const closing=change('CLOSED');await new Promise(r=>setTimeout(r,40));assert.equal((await controller.get(coordinator,cycle)).control.mode,'MANUAL_OPEN');
-      release();app=await finishing;await closing;assert.equal(app.documents.length,4);assert.equal((await service.get(actor,app.id)).availability.can_edit,false);
+      release();app=await finishing;await closing;assert.equal(app.documents.length,3);assert.equal((await service.get(actor,app.id)).availability.can_edit,false);
      }finally{release();store.readStaging=original;}
      await change('MANUAL_OPEN');continue;
     }
@@ -219,7 +220,7 @@ test('pending TU identity: actual019/020 database, real files, pilot gates and i
    assert.equal((await owner.query('SELECT count(*)::int n FROM phase1_submissions WHERE application_id=$1',[app.id])).rows[0].n,1);
    const co={isAuthenticated:true,userId:coord,role:'COORDINATOR',accountStatus:'ACTIVE'},listed=await staff.list(co,{cycle_id:cycle});
    assert.ok(listed.applications.some(x=>x.id===app.id));assert.equal(listed.applications[0].curriculum,'66');assert.equal(listed.applications[0].academic_source,'STUDENT_DECLARED');
-   const detail=await staff.detail(co,app.id);assert.equal(detail.submission_id,app.submission.id);assert.equal(detail.checksum,app.submission.checksum);assert.equal(detail.can_review,false);assert.equal(detail.documents.length,4);
+   const detail=await staff.detail(co,app.id);assert.equal(detail.submission_id,app.submission.id);assert.equal(detail.checksum,app.submission.checksum);assert.equal(detail.can_review,false);assert.equal(detail.documents.length,3);
    await assert.rejects(staff.list({...co,userId:id()}),e=>e.code==='COED_MAINTENANCE');
    await assert.rejects(service.save(actor,app.id,{...command(),expected_policy_id:null,payload:{skills_detail:'tamper'}}),e=>e.statusCode===422);
    assert.equal((await controller.get(coordinator,cycle)).control.mode,'CLOSED');assert.equal((await service.get(actor,app.id)).submission.checksum,app.submission.checksum);
@@ -255,9 +256,9 @@ test('pending TU identity: actual019/020 database, real files, pilot gates and i
     await owner.query("UPDATE external_identity_links SET status='REVOKED',revoked_at=clock_timestamp(),revoked_by=$2 WHERE user_id=$1",[second.userId,operator]);
     try{assert.equal((await service.options(second)).access.can_create,false);await assert.rejects(save({skills_detail:'unlinked'}),e=>e.code==='COED_MAINTENANCE');}
     finally{await owner.query("UPDATE external_identity_links SET status='ACTIVE',revoked_at=NULL,revoked_by=NULL WHERE user_id=$1",[second.userId]);}
-    for(const kind of ['resume','transcript','conduct','photo']){
+    for(const kind of ['resume','transcript','photo']){
      const bytes=kind==='photo'?Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5l0AAAAASUVORK5CYII=','base64'):Buffer.from('%PDF-1.4\nSynthetic second Student\n%%EOF\n');
-     const ticket=await service.beginUpload(second,draft.id,{operation_id:id(),expected_version:draft.version,kind,filename:kind+(kind==='photo'?'.png':'.pdf'),content_type:kind==='photo'?'image/png':'application/pdf',byte_size:bytes.length,checksum:createHash('sha256').update(bytes).digest('hex')});
+     const ticket=await service.beginUpload(second,draft.id,{operation_id:id(),expected_version:draft.version,kind,filename:docFilename(kind,'9900000062'),content_type:kind==='photo'?'image/png':'application/pdf',byte_size:bytes.length,checksum:createHash('sha256').update(bytes).digest('hex')});
      await service.localContent(second,draft.id,ticket.ticket_id,bytes);
      draft=await service.completeUpload(second,draft.id,ticket.ticket_id,{operation_id:id(),expected_version:draft.version});
     }
@@ -329,8 +330,9 @@ test('pending TU identity: actual019/020 database, real files, pilot gates and i
    const oldPilot=process.env.COED_INTAKE_PILOT,oldMode=process.env.COED_API_MAINTENANCE;
    const uid=id(),sid=id(),policyId=id();
    await owner.query("INSERT INTO users(id,role) VALUES($1,'STUDENT')",[uid]);
+   const canonicalNumber='S'+id();
    await owner.query(`INSERT INTO students(id,user_id,anonymous_ref,student_number,full_name,institutional_email,department,program,major,academic_year,enrollment_status,source,visibility,data_status)
-    VALUES($1,$2,$3,$3,'Synthetic Student','canonical@example.invalid','CPE','CS','ACS',2567,'ACTIVE','synthetic','private','mock')`,[sid,uid,'S'+id()]);
+    VALUES($1,$2,$3,$3,'Synthetic Student','canonical@example.invalid','CPE','CS','ACS',2567,'ACTIVE','synthetic','private','mock')`,[sid,uid,canonicalNumber]);
    await owner.query("INSERT INTO phase1_academic_profiles(student_id,curriculum,entry_year,institution,source,verified_by) VALUES($1,'66',2567,'TU_CS','synthetic',$2)",[sid,coord]);
    await owner.query(`INSERT INTO phase1_policies(id,cycle_id,curriculum,version,source_year,source,verified,synthetic,data) VALUES($1,$2,'66',2,2568,'synthetic',true,true,$3)`,[policyId,cycle,
     faculty.policyData('66')]);
@@ -341,9 +343,9 @@ test('pending TU identity: actual019/020 database, real files, pilot gates and i
    try{process.env.COED_API_MAINTENANCE='off';
     let draft=await canonicalService.create(student,{operation_id:id(),cycle_id:cycle});
     draft=await canonicalService.save(student,draft.id,{operation_id:id(),expected_version:draft.version,expected_policy_id:policyId,payload:{...payload,institutional_email:'canonical@example.invalid'}});
-    for(const kind of ['resume','transcript','conduct','photo']){
+    for(const kind of ['resume','transcript','photo']){
      const bytes=kind==='photo'?Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5l0AAAAASUVORK5CYII=','base64'):Buffer.from('%PDF-1.4\nSynthetic only\n%%EOF\n');
-     const ticket=await canonicalService.beginUpload(student,draft.id,{operation_id:id(),expected_version:draft.version,kind,filename:kind+(kind==='photo'?'.png':'.pdf'),content_type:kind==='photo'?'image/png':'application/pdf',byte_size:bytes.length,checksum:createHash('sha256').update(bytes).digest('hex')});
+     const ticket=await canonicalService.beginUpload(student,draft.id,{operation_id:id(),expected_version:draft.version,kind,filename:docFilename(kind,canonicalNumber),content_type:kind==='photo'?'image/png':'application/pdf',byte_size:bytes.length,checksum:createHash('sha256').update(bytes).digest('hex')});
      await canonicalService.localContent(student,draft.id,ticket.ticket_id,bytes);draft=await canonicalService.completeUpload(student,draft.id,ticket.ticket_id,{operation_id:id(),expected_version:draft.version});
     }
     draft=await canonicalService.submit(student,draft.id,{operation_id:id(),expected_version:draft.version,expected_policy_id:policyId});const original=draft.submission;

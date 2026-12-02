@@ -21,7 +21,7 @@ export function renderStudentProfile({profileClient,applicationClient,workflowCl
   const docs=renderStudentCard('เตรียมไว้ก่อนส่งใบสมัคร',{icon:'document'});
   docs.append(el('p','student-record-description','แนบเอกสารในใบสมัครของแต่ละรอบ'));
   const checklist=el('ul','student-document-checklist');
-  for(const [label,icon] of [['Resume / CV','document'],['Transcript','document'],['รูปถ่ายนักศึกษา','image'],['ใบรับรองความประพฤติ','document']]){
+  for(const [label,icon] of [['Resume / CV','document'],['Transcript','document'],['รูปถ่ายนักศึกษา','image']]){
     const item=el('li');item.append(createWorkspaceIcon(icon),el('span','',label));checklist.append(item);
   }
   docs.append(checklist,studentLink('ดูรายละเอียดในใบสมัคร','#/student/application',{onNavigate,icon:'arrow'}));
