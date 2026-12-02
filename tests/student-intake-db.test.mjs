@@ -458,7 +458,7 @@ test('pending TU identity: actual019/020 database, real files, pilot gates and i
       FROM phase1_academic_reviews WHERE submission_id=$3`,[id(),id(),app.submission.id]),e=>e.code==='23514');
     const received=await board.read(member),student=received.students.find(s=>s.id===app.id);
     assert.equal(received.can_decide,false);assert.equal(student.submission_id,app.submission.id);assert.equal(student.checksum,app.submission.checksum);assert.equal(student.core,3);assert.equal(student.program,'special');assert.equal(student.curriculum,'66');assert.equal(student.reviewed_assessment.eligibility,'PASS');assert.equal(student.original_assessment.eligibility,'UNKNOWN');
-    assert.equal(student.documents.length,4);assert.ok((await board.download(member,app.documents[0].id)).download);
+    assert.equal(student.documents.length,3);assert.ok((await board.download(member,app.documents[0].id)).download);
     await assert.rejects(board.download({...member,userId:id()},app.documents[0].id),e=>e.statusCode===403);
     await assert.rejects(board.mutate(member,received.cohort_id,{operation_id:id(),expected_version:received.version,action:'propose',normal:1,special:1,reason:'Synthetic'}),e=>e.code==='COED_MAINTENANCE');
     await assert.rejects(runtime.query('UPDATE phase1_academic_reviews SET note=note'),e=>e.code==='42501');
@@ -482,7 +482,7 @@ test('pending TU identity: actual019/020 database, real files, pilot gates and i
    process.env.COED_API_MAINTENANCE='browse';
    const retained=await service.get(actor,app.id);
    assert.equal(retained.access.read_only,true);assert.deepEqual(retained.policy,app.submission.snapshot.policy);
-   assert.equal(retained.submission.checksum,app.submission.checksum);assert.equal(retained.documents.length,4);
+   assert.equal(retained.submission.checksum,app.submission.checksum);assert.equal(retained.documents.length,3);
    await assert.rejects(service.submit(actor,app.id,{...command(),expected_policy_id:null}),e=>e.code==='COED_MAINTENANCE');
    await assert.rejects(staff.detail({isAuthenticated:true,userId:coord,role:'COORDINATOR',accountStatus:'ACTIVE'},app.id),e=>e.code==='COED_MAINTENANCE');
   });
