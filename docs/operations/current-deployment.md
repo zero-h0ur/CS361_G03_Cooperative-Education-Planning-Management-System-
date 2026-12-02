@@ -1,6 +1,37 @@
 # Current deployment — last verified snapshot
 
-## Latest scoped readback — 2026-11-17
+## Latest scoped readback — 2026-12-02 (PR #186)
+
+At **21:57 Asia/Bangkok**, `coed-api:live` was verified on Lambda **17** from
+[PR #186](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/186),
+merged source `403e1418f648ad9d96ae12915ef127dd2a77c998`. The deployed ZIP was
+792,809 bytes. Its SHA-256 was
+`0a3c79ee605557ae7f578f317a9117f2e8359cae91b98247ff3a641badad9c23`, matching
+the published and live Lambda code hash `Cjx57mBVV65/V48xepEX8ug1nK6RuYJH/zpkG62tnCM=`.
+Gateway routing and the API environment matched the pre-deploy configuration.
+TU broker/issuer remained **5/4**. Amplify `main` remained on manual job **38**
+with auto-build disabled. API **16** is the recorded pre-cutover rollback target.
+
+At **21:55 Asia/Bangkok**, an independent RDS readback verified the observed-schema
+upgrade [`025_phase1_result_publication.sql`](../../src/db/upgrades/025_phase1_result_publication.sql)
+with SHA-256 `dc62f74379c4e41cf066d358d47b2d3f40be942252e840835ce67b8c2381abdd`.
+The rollback trial and Apply reproduced the same post-migration trigger and
+privileges, and the Apply preserved existing rows in the checked workflow tables.
+The automatic restore point verified before Apply was **21:48:39 Asia/Bangkok**.
+Removal of the temporary Lambda, IAM role, log group and endpoint policy grant
+was verified after the readback.
+
+All seven candidate checks and five live Gateway checks passed. The candidate
+health and both directory checks returned `200`. Requests without authorization
+were denied with `401`, and the live preflight from the Amplify origin returned
+`204`. At that readback, the new Frontend and authenticated browser acceptance
+were pending. Amplify job **39** completed successfully at **22:01 Asia/Bangkok**.
+The team's **3 Dec** browser test covered submission, forwarding, Committee
+decision, publication and all three Student response states. See the
+[round verification](new-phase1-test-round-preparation.md#authenticated-browser-acceptance-on-2026-12-03)
+for observations and limits.
+
+## Previous scoped readback — 2026-11-17
 
 At **22:25 Asia/Bangkok**, the approved Backend-only Draft-save fix was verified
 on `coed-api:live` **16**, source `38d5cd7f74d5dc937f83277598f9db52c6c335c2`.

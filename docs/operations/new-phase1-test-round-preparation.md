@@ -1,4 +1,46 @@
-# Separate Phase 1 test round — preparation only
+# Separate Phase 1 test round
+
+## Live round created on 2026-12-02
+
+The approved round **CO-ED 2569/1 · ทดสอบครบกระบวนการ 2 ธ.ค. 2569** was
+verified on RDS at **23:00 Asia/Bangkok**. It starts with intake **CLOSED** and
+has one assigned cohort with the existing Coordinator and three Committee
+accounts, two approved TU routes, and verified policies for curricula 61 and 66.
+It starts without applications or a Committee decision.
+
+The PostgreSQL 16 fixture at observed migration 025 passed six checks,
+including same-account Draft creation after the Coordinator opened intake.
+Seven handler and policy checks passed. On RDS, the rollback trial, committed
+transaction, and post-commit readback matched. The transaction preserved the
+pre-existing rows. Before committing, the operator verified the automatic
+restore point at **22:53:39**. The first attempt stopped before reaching RDS and
+completed temporary cleanup. The successful retry also verified removal of its
+temporary Lambda, role, log group, and endpoint grant. AWS readback showed API
+**17** and Amplify job **39** (`SUCCEED`).
+
+## Authenticated browser acceptance on 2026-12-03
+
+Team screenshots from the deployed site show three applications in this round.
+The Student submission receipt shows delivery to the Coordinator queue at
+**00:28 Asia/Bangkok**. By **00:41**, the Coordinator showed all three applications
+forwarded and the Committee subsequently saw the same three applicants. The
+two remaining Committee accounts accepted the proposed capacity, and the
+Committee confirmed all three applicants at **00:59**. The Coordinator saw
+the same outcome and published it after closing intake.
+
+The Student screenshots show that the published result started in pending
+confirmation. The three accounts then showed **confirmed**, **waived**, and
+**expired**, one case each. The confirmation deadline shown was **01:47** and
+the expired case was captured at **01:49**. This verifies the main live flow
+for [PR #186](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/186)
+with Lambda **17**, Amplify job **39**, and observed migration **025**.
+
+The round had zero unselected applicants. The unselected Student view and the
+Coordinator response history for all three cases were outside the supplied
+screenshots. The screenshots remain with the team. This record omits account
+identifiers, private application links, and personal information.
+
+## Preparation record from 2026-11-17
 
 Prepared: **2026-11-17, Asia/Bangkok**. Status: **local proposal; no new live round
 has been created**. The owner chose preparation of a separate test round after
