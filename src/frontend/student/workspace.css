@@ -187,7 +187,8 @@
 .student-editor .application-step-button { position: relative; display: flex; flex-direction: row; align-items: flex-start; gap: 14px; min-height: 72px; padding: 8px 0 8px 12px; border: 0; border-left: 2px solid transparent; border-radius: 0; background: transparent; color: var(--shell-muted); font-size: .9rem; }
 .student-editor .application-step-button::before { content: ''; position: absolute; width: 1px; background: #d8e0e8; top: 44px; bottom: -8px; left: 29px; }
 .student-editor .application-step-button:last-child::before { display: none; }
-.student-editor .application-step-button:hover { background: #faf4f6; color: var(--shell-primary); }
+.student-editor .application-step-button:hover:not(:disabled) { background: #faf4f6; color: var(--shell-primary); }
+.student-editor .application-step-button:disabled { opacity: .48; cursor: not-allowed; color: #94a3b8; background: transparent; }
 .student-editor .application-step-button[aria-current=step] { padding: 8px 0 8px 12px; border-left-color: var(--shell-primary); background: transparent; color: var(--shell-ink); font-weight: 600; }
 .student-editor .application-step-number { width: 34px; height: 34px; flex-shrink: 0; font-size: .9rem; font-weight: 500; background: #fff; border-color: #b7c2d0; }
 .student-editor .application-step-button[aria-current=step] .application-step-number { background: var(--shell-primary); border-color: var(--shell-primary); }
@@ -223,9 +224,9 @@
 .student-portal .student-editor-reload { border: 0; padding: 8px 0; color: var(--shell-muted); background: none; text-decoration: underline; text-underline-offset: 4px; font-size: .8rem; font-weight: 400; }
 .student-editor .application-footer { position: sticky; bottom: 0; z-index: 6; display: block; margin: 0; padding: 14px clamp(20px,4vw,64px); background: #fff; border-top: 1px solid var(--shell-line); }
 .application-footer-inner { display: flex; align-items: center; justify-content: space-between; gap: 20px; width: min(100%,1408px); margin-inline: auto; padding-left: 272px; }
-.student-editor .application-save-controls { flex-direction: row; align-items: center; gap: 16px; }
+.student-editor .application-save-controls { flex-direction: row; align-items: center; gap: 12px; }
 .student-editor .application-save-controls > .shell-button { color: var(--shell-primary); border-color: var(--shell-primary); white-space: nowrap; }
-.student-editor .application-save-controls > p { max-width: 180px; font-size: .7rem; line-height: 1.6; }
+.student-editor .application-save-controls > p { max-width: none; font-size: .82rem; line-height: 1.6; }
 .student-editor .application-footer-navigation { align-items: center; }
 .student-editor .application-footer-navigation .shell-button { white-space: nowrap; }
 .student-editor :where(input,select,textarea,button,[tabindex]) { scroll-margin-block: 24px 150px; }
@@ -233,7 +234,6 @@
   .student-editor-body { grid-template-columns: 200px minmax(0,1fr); gap: 24px; }
   .student-editor-rail { padding-right: 16px; }
   .application-footer-inner { padding-left: 224px; }
-  .student-editor .application-save-controls > p { display: none; }
   .student-identity { align-items: flex-start; flex-direction: column; gap: 20px; }
   .student-identity > .student-data-rows { width: 100%; }
   .student-identity > .student-data-rows > div:first-child { border-left: 0; padding-left: 0; }

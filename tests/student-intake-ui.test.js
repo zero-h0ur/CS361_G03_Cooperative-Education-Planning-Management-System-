@@ -17,11 +17,12 @@ test.each(['intake-draft','intake-upload','intake-pilot'])('%s explains capabili
  const root=renderApplicationEditor({client,application,signal:controller.signal});document.body.append(root);
  expect(root.textContent).toContain('หลักสูตรและกลุ่มวิชาเป็นข้อมูลที่นักศึกษาแจ้ง');
  expect(root.querySelector('input[type=file]')!==null).toBe(mode!=='intake-draft');
- expect(button(root,'บันทึกฉบับร่าง')).toBeDefined();
+ expect(root.querySelector('[data-save-state]')).not.toBeNull();
  if(mode==='intake-draft')expect(root.textContent).toContain('ยังไม่เปิดแนบไฟล์หรือส่งใบสมัคร');
  if(mode==='intake-upload')expect(root.textContent).toContain('ยังไม่เปิดส่งใบสมัคร');
- button(root,'ตรวจความพร้อม').click();await flush();await flush();
+ root.querySelector('[aria-controls="application-review"]').click();await flush();await flush();
  expect(root.textContent).toContain('ผลตรวจคุณสมบัติ: รอตรวจสอบ');
+ root.querySelector('#application-submit-consent').click();
  expect(button(root,'ส่งใบสมัคร').disabled).toBe(mode!=='intake-pilot');
  if(mode==='intake-pilot'){
   button(root,'ส่งใบสมัคร').click();

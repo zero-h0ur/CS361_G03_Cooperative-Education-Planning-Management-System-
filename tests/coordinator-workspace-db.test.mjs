@@ -56,9 +56,9 @@ test('Coordinator Phase 1 review, retained corrections, schedule concurrency, sc
     const publisher=new scheduleService.Phase1ScheduleService({pool:runtime,now:()=>new Date(at(24))});
     const command=version=>({operation_id:ids(),expected_version:version});
     let app=await appService.create(student,{operation_id:ids(),cycle_id:cycle});
-    const payload={academic_criteria_acknowledgement:faculty.ID,curriculum:'66',gpax:'3.12',declared_group_gpa:'2.8',gpax_reporting_term:'2/2568',name_prefix:'Mx',thai_full_name:'นักศึกษาสมมติ',english_full_name:'Synthetic Student',
+    const payload={academic_criteria_acknowledgement:faculty.ID,curriculum:'66',gpax:'3.12',declared_group_gpa:'2.8',gpax_reporting_term:'2/2568',name_prefix:'นาย',thai_full_name:'นักศึกษา สมมติ',english_full_name:'Synthetic Student',
       institutional_email:'test@example.invalid',contact_email:'contact@example.invalid',contact_address:'Original submitted address',contact_phone:'0000000000',major_group:'CIS',
-      guardian_name:'Synthetic parent',guardian_relationship:'Parent',guardian_phone:'0000000000',guardian_address:'Synthetic address',interested_position_codes:['FRONTEND'],skills_detail:'คำตอบปลายเปิด\nJavaScript and testing',
+      guardian_name:'ผู้ปกครอง สมมติ',guardian_relationship:'มารดา',guardian_phone:'0000000000',guardian_address:'Synthetic address',interested_position_codes:['FRONTEND'],skills_detail:'คำตอบปลายเปิด\nJavaScript and testing',
       selected_courses:{alternative:'CS213'},course_attempts:form.GROUPS['66'].map(g=>({code:g[0],attempt:1,points:'3'})),additional_studies:{CS180:'ENROLLED',CS262:'STUDIED'},
       acknowledgements:Object.fromEntries(form.ACKNOWLEDGEMENTS.map(k=>[k,true]))};
     app=await appService.save(student,app.id,{...command(app.version),expected_policy_id:policyId,payload});
@@ -156,7 +156,7 @@ test('Coordinator Phase 1 review, retained corrections, schedule concurrency, sc
     await t.test('real Committee finalization returns both outcome rosters to Coordinator, independent of filters/page, without read side effects',async()=>{
       await pool.query("UPDATE phase1_cycle_windows SET closes_at=now()+interval '1 hour' WHERE cycle_id=$1",[cycle]);
       await pool.query("INSERT INTO phase1_academic_profiles(student_id,curriculum,entry_year,institution,source,verified_by) VALUES($1,'66',2567,'TU_CS','synthetic',$2)",[draftStudent,coordId]);
-      let second=await appService.save(draftActor,draft.id,{...command(draft.version),expected_policy_id:policyId,payload:{...payload,thai_full_name:'นักศึกษาสมมติอีกคน'}});
+      let second=await appService.save(draftActor,draft.id,{...command(draft.version),expected_policy_id:policyId,payload:{...payload,thai_full_name:'นักศึกษา สมมติอีกคน'}});
       for(const kind of ['resume','transcript','photo','conduct']){
         const doc=ids(),ticket=ids();await pool.query(`INSERT INTO phase1_uploads(id,application_id,kind,filename,content_type,byte_size,checksum,staging_key,expected_version,status,expires_at)
           VALUES($1,$2,$3,$3||CASE WHEN $3='photo' THEN '.png' ELSE '.pdf' END,CASE WHEN $3='photo' THEN 'image/png' ELSE 'application/pdf' END,10,$4,$5,$6,'ATTACHED',now()+interval '1 hour')`,[ticket,second.id,kind,'0'.repeat(64),'staging/'+ticket,second.version]);

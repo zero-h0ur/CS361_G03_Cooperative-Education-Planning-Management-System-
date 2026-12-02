@@ -3,7 +3,7 @@ const {ApplicationRepository}=require('../../db/repositories/application-reposit
 const {UnauthorizedError,ForbiddenError,ConflictError,InvalidStateTransitionError,ValidationError,ServiceUnavailableError}=require('../errors');
 const v=require('./application-input');
 const {templates,readiness,effectiveCriteria}=require('./application-policy');
-const {FORM_VERSION,DECLARED_IDENTITY}=require('../../shared/application-form');
+const {FORM_VERSION,DECLARED_IDENTITY,validateDocumentFilename}=require('../../shared/application-form');
 const delivery=require('../../db/phase1-delivery');
 const {INTAKE_MODES,pilotScope}=require('../../shared/application-access');
 const intake=require('../../db/phase1-intake');
@@ -225,6 +225,8 @@ class ApplicationService {
     const data=v.upload(input);const store=this.documentStore();
     const receipt=await this.mutate(actor,id,input,'APPLICATION_UPLOAD_STARTED',async(db,app,official)=>{
       await this.repository.editable(db,app,official);
+      const nameCheck=validateDocumentFilename(data.kind,data.filename,official.student_number);
+      if(!nameCheck.valid)throw new ValidationError(`ชื่อไฟล์ไม่ถูกต้อง กรุณาตั้งชื่อไฟล์เป็น ${nameCheck.expected}`,[{field:`documents.${data.kind}`,message:`กรุณาตั้งชื่อไฟล์เป็น ${nameCheck.expected}`}]);
       const ticketId=randomUUID(),key=`staging/${randomUUID()}`,expires=new Date(Date.now()+300000);
       await db.query(`INSERT INTO phase1_uploads(id,application_id,kind,filename,content_type,byte_size,checksum,staging_key,expected_version,expires_at)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[ticketId,id,data.kind,data.filename,data.content_type,data.byte_size,data.checksum,key,app.version,expires]);

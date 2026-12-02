@@ -21,7 +21,7 @@ function assessment(snapshot,policy,{allowSynthetic=false}={}){
  // This is a review-local calculation, never an UPDATE to official identity,
  // the original submission, its policy:null, or self-reported provenance.
  const official={...s.official,curriculum,entry_year:entryYear,academic_verified:true};
- const result=readiness({app:{status:'DRAFT',payload:p},official,policy,documents:s.documents || [],window:{is_open:true},roundOpen:true,allowSynthetic,facultyConfirmed:true,requireCriteriaAcknowledgement:s.academic_criteria?.id===faculty.ID});
+ const result=readiness({app:{status:'DRAFT',payload:p},official,policy,documents:s.documents || [],window:{is_open:true},roundOpen:true,allowSynthetic,facultyConfirmed:true,requireCriteriaAcknowledgement:s.academic_criteria?.id===faculty.ID,strictNameFormat:false});
  const blockers=[...missing,...result.blockers];
  return {eligibility:missing.length?'UNKNOWN':result.eligibility,group_gpa:missing.length?null:result.group_gpa,
   gpax:p.gpax ?? null,blockers,can_confirm:!blockers.length && result.eligibility==='PASS',

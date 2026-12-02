@@ -1,6 +1,6 @@
 // Source: user-supplied 2568 criteria, adopted by the team for 1/69.
 // These templates intentionally contain NO invented credits or repeat rules.
-const {GROUPS,MAJORS,POSITIONS,ACKNOWLEDGEMENTS,DECLARED_IDENTITY,EMAIL}=require('../../shared/application-form');
+const {GROUPS,MAJORS,POSITIONS,ACKNOWLEDGEMENTS,DECLARED_IDENTITY,REQUIRED_FILE_KINDS,EMAIL,isThaiName,isEnglishName,isValidPhone,splitFullName}=require('../../shared/application-form');
 const faculty=require('../../shared/faculty-criteria');
 const EXTRA={'61':[['CS384'],['CS266','CS322','CS348']],'66':[['CS180'],['CS262','CS331','CS240']]};
 const BASELINE=Object.freeze({id:'TU_CS_2568_TEAM_BASELINE_FOR_1_69',source_year:2568,gpax_min:'2.75',group_gpa_min:'2.50',entry_year_max:2567});
@@ -14,7 +14,7 @@ function scaled(value) {
   if (!/^\d+(?:\.\d{1,4})?$/.test(s)) return null;
   const [a,b='']=s.split('.');return BigInt(a)*10000n+BigInt(b.padEnd(4,'0'));
 }
-function readiness({app,official,policy,documents=[],window,roundOpen,allowSynthetic=false,allowPendingAcademic=false,facultyConfirmed=false,requireCriteriaAcknowledgement=false}) {
+function readiness({app,official,policy,documents=[],window,roundOpen,allowSynthetic=false,allowPendingAcademic=false,facultyConfirmed=false,requireCriteriaAcknowledgement=false,strictNameFormat=true}) {
   const p=app.payload || {}, blockers=[],review_flags=[];
   const add=(field,code,message)=>blockers.push({field,code,message});
   const pending=(field,code,message)=>(allowPendingAcademic?review_flags:blockers).push({field,code,message});
@@ -35,12 +35,21 @@ function readiness({app,official,policy,documents=[],window,roundOpen,allowSynth
   if (p.curriculum && official?.curriculum && p.curriculum!==official.curriculum) add('curriculum','CURRICULUM_MISMATCH','หลักสูตรที่เลือกไม่ตรงข้อมูลที่ยืนยัน');
   if (official?.academic_verified && official.entry_year>BASELINE.entry_year_max) add('curriculum','ENTRY_YEAR','รอบ 1/69 รับนักศึกษารหัส 67 ลงไป');
   for (const field of DECLARED_IDENTITY) {
-    if (!(official?.[field] || p[field])?.trim()) add(field,'REQUIRED','กรุณาระบุข้อมูลนี้ หากยังไม่มีข้อมูลทางการแยกช่องให้กรอกตามเอกสาร');
+    const val = official?.[field] || p[field];
+    if (!val?.trim()) add(field,'REQUIRED','กรุณาระบุข้อมูลนี้ หากยังไม่มีข้อมูลทางการแยกช่องให้กรอกตามเอกสาร');
+    else if (strictNameFormat && !official?.[field]) {
+      if (field==='thai_full_name' && (!isThaiName(val) || !splitFullName(val).last))
+        add(field,'THAI_NAME_FORMAT','กรุณาระบุชื่อและนามสกุลเป็นภาษาไทยเท่านั้น (เช่น สมชาย ใจดี)');
+      if (field==='english_full_name' && (!isEnglishName(val) || !splitFullName(val).last))
+        add(field,'ENGLISH_NAME_FORMAT','กรุณาระบุชื่อและนามสกุลเป็นภาษาอังกฤษเท่านั้น (เช่น Somchai Jaidee)');
+    }
     if (official?.[field] && p[field] && p[field]!==official[field]) add(field,'OFFICIAL_MISMATCH','ข้อมูลฉบับร่างต่างจากข้อมูลทางการ กรุณาใช้ค่าที่ยืนยัน');
   }
   for (const field of ['contact_address','contact_phone','major_group','guardian_name','guardian_relationship','guardian_address','guardian_phone']) if (!p[field]?.trim()) add(field,'REQUIRED','กรุณากรอกข้อมูลนี้');
+  if (strictNameFormat && p.guardian_name?.trim() && (!isThaiName(p.guardian_name) || !splitFullName(p.guardian_name).last))
+    add('guardian_name','THAI_NAME_FORMAT','กรุณาระบุชื่อและนามสกุลผู้ปกครองเป็นภาษาไทยเท่านั้น (เช่น สมหญิง ใจดี)');
   if (p.major_group && !MAJORS.some(([code])=>code===p.major_group)) add('major_group','MAJOR_CHOICE','กรุณาเลือก CIS หรือ ACS โดยข้อมูลเดิมยังไม่ถูกลบ');
-  for (const field of ['contact_phone','guardian_phone']) if (p[field]?.trim() && !/^\+?\d{7,15}$/.test(p[field].replace(/[ ()-]/g,''))) add(field,'PHONE_FORMAT','กรุณาระบุเบอร์โทร 7–15 หลัก ใช้ + สำหรับรหัสประเทศได้');
+  for (const field of ['contact_phone','guardian_phone']) if (p[field]?.trim() && !isValidPhone(p[field])) add(field,'PHONE_FORMAT','กรุณาระบุเบอร์โทรเป็นตัวเลข 7–15 หลัก ใช้ + สำหรับรหัสประเทศได้');
   const email=official?.institutional_email || p.institutional_email;
   if (!email || !EMAIL.test(email)) add('institutional_email','REQUIRED','กรุณาระบุอีเมลมหาวิทยาลัย');
   if (!p.contact_email || !EMAIL.test(p.contact_email)) add('contact_email','EMAIL_FORMAT','กรุณาระบุอีเมลที่ติดต่อได้ให้ครบถ้วน');
@@ -86,7 +95,7 @@ function readiness({app,official,policy,documents=[],window,roundOpen,allowSynth
   const groupGpa=valid && denominator>0n ? (Number(numerator)/Number(denominator)/10000).toFixed(4) : null;
   if (groupGpa!==null && numerator<scaled(BASELINE.group_gpa_min)*denominator) add('course_attempts','GROUP_GPA_BELOW_MINIMUM','เกรดเฉลี่ยกลุ่มวิชาต้องไม่ต่ำกว่า 2.50');
   for (const group of EXTRA[curr] || []) if (!group.some(code=>['ENROLLED','STUDIED'].includes(p.additional_studies?.[code]))) add('additional_studies','ADDITIONAL_REQUIRED',`ต้องกำลังศึกษาหรือเคยศึกษา ${group.join(' หรือ ')}`);
-  for (const kind of ['resume','transcript','conduct','photo']) if (!documents.some(d=>d.kind===kind)) add(`documents.${kind}`,'DOCUMENT_REQUIRED','กรุณาแนบไฟล์ที่ผ่านการบันทึกแล้ว');
+  for (const kind of REQUIRED_FILE_KINDS) if (!documents.some(d=>d.kind===kind)) add(`documents.${kind}`,'DOCUMENT_REQUIRED','กรุณาแนบไฟล์ที่ผ่านการบันทึกแล้ว');
   for (const name of ACKNOWLEDGEMENTS) if (p.acknowledgements?.[name]!==true) add(`acknowledgements.${name}`,'ACK_REQUIRED','กรุณาตรวจสอบและรับรองเงื่อนไขข้อนี้ด้วยตนเอง');
   return {can_submit:['DRAFT','NEEDS_REVISION'].includes(app.status) && blockers.length===0,eligibility:!configured || !official?.academic_verified || !valid?'UNKNOWN':blockers.length?'FAIL':'PASS',group_gpa:groupGpa,blockers,review_flags,preliminary:true};
 }

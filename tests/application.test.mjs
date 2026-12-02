@@ -12,7 +12,7 @@ const {ApplicationRepository}=require('../src/db/repositories/application-reposi
 const {readiness,GROUPS}=require('../src/api/services/application-policy');
 const faculty=require('../src/shared/faculty-criteria');
 const input=require('../src/api/services/application-input');
-const {ACKNOWLEDGEMENTS}=require('../src/shared/application-form');
+const {ACKNOWLEDGEMENTS,validateDocumentFilename,computeCoreGroupGpa}=require('../src/shared/application-form');
 const {validateBytes,createDocumentStore}=require('../src/storage/application-document-store');
 const {LocalDocumentStore}=require('../src/storage/local-document-store');
 const {S3DocumentStore}=require('../src/storage/s3-document-store');
@@ -21,10 +21,11 @@ const {getPermissionScope,ACTIONS}=require('../src/api/services/authorization-se
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const pdf=Buffer.from('%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF\n');
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
-const metadata=(kind,bytes=pdf)=>({kind,filename:kind==='photo'?'student.png':'document.pdf',content_type:kind==='photo'?'image/png':'application/pdf',byte_size:bytes.length,checksum:digest(bytes)});
+const docName=(kind,studentNumber='TEST141001')=>kind==='photo'?`${studentNumber}.png`:kind==='resume'?`CV-${studentNumber}.pdf`:`${studentNumber}.pdf`;
+const metadata=(kind,bytes=pdf,studentNumber='TEST141001')=>({kind,filename:docName(kind,studentNumber),content_type:kind==='photo'?'image/png':'application/pdf',byte_size:bytes.length,checksum:digest(bytes)});
 const payload=curriculum=>({academic_criteria_acknowledgement:faculty.ID,curriculum,gpax:'3.20',declared_group_gpa:'3.00',gpax_reporting_term:'Synthetic term 3/2568',
-  name_prefix:'Mx',thai_full_name:'นักศึกษาสมมติ สำหรับทดสอบ',english_full_name:'Synthetic Test Student',contact_email:'contact@example.invalid',contact_address:'Synthetic address',contact_phone:'0000000000',
-  institutional_email:'test@example.invalid',major_group:'CIS',guardian_name:'Synthetic guardian',guardian_relationship:'Parent',
+  name_prefix:'นาย',thai_full_name:'นักศึกษาสมมติ สำหรับทดสอบ',english_full_name:'Synthetic Test Student',contact_email:'contact@example.invalid',contact_address:'Synthetic address',contact_phone:'0000000000',
+  institutional_email:'test@example.invalid',major_group:'CIS',guardian_name:'ผู้ปกครอง สมมติ',guardian_relationship:'มารดา',
   guardian_address:'Synthetic address',guardian_phone:'0000000000',interested_position_codes:['SOFTWARE'],skills_detail:'JavaScript\nTesting and teamwork',
   selected_courses:{alternative:'CS213'},course_attempts:GROUPS[curriculum].map(g=>({code:g[0],attempt:1,points:'3.00'})),
   additional_studies:curriculum==='61'?{CS384:'STUDIED',CS266:'ENROLLED'}:{CS180:'STUDIED',CS262:'ENROLLED'},
@@ -32,7 +33,7 @@ const payload=curriculum=>({academic_criteria_acknowledgement:faculty.ID,curricu
 const policy=curriculum=>({id:randomUUID(),curriculum,version:1,source_year:2568,source:'synthetic test only',verified:true,synthetic:true,
   data:{credits:Object.fromEntries(GROUPS[curriculum].flat().map(code=>[code,'3'])),repeat_rule:'LATEST',alternative_rule:'STUDENT_SELECTED'}});
 const check=(p,pol=policy(p.curriculum),extra={})=>readiness({app:{status:'DRAFT',payload:p},official:{academic_verified:true,curriculum:p.curriculum,entry_year:2566},
-  policy:pol,documents:['resume','transcript','conduct','photo'].map(kind=>({kind})),window:{is_open:true},roundOpen:true,allowSynthetic:true,...extra});
+  policy:pol,documents:['resume','transcript','photo'].map(kind=>({kind})),window:{is_open:true},roundOpen:true,allowSynthetic:true,...extra});
 
 test('curriculum-specific weighted grades, exact boundary and no invented production eligibility',()=>{
   for(const c of ['61','66'])assert.equal(check(payload(c)).can_submit,true);
@@ -114,6 +115,34 @@ test('new declared fields gate new submissions without replacing verified univer
   assert.ok(check(failing).blockers.some(b=>b.code==='GROUP_GPA_BELOW_MINIMUM'));
   const legacy=payload('66');delete legacy.skills_detail;legacy.skills=['Legacy skill'];assert.equal(check(legacy).can_submit,true);
   legacy.skills_detail='';assert.ok(check(legacy).blockers.some(b=>b.field==='skills_detail'));
+});
+
+test('step validation contract: Thai/English names, numeric phone, 3 required documents, filename format and core GPA helper',()=>{
+  const base=payload('66');
+  assert.equal(check(base).can_submit,true);
+  const badThai={...base,thai_full_name:'Somchai Jaidee'};
+  assert.ok(check(badThai).blockers.some(b=>b.field==='thai_full_name'));
+  const singleThai={...base,thai_full_name:'สมชาย'};
+  assert.ok(check(singleThai).blockers.some(b=>b.field==='thai_full_name'));
+  const badEng={...base,english_full_name:'สมชาย ใจดี'};
+  assert.ok(check(badEng).blockers.some(b=>b.field==='english_full_name'));
+  const badGuardian={...base,guardian_name:'Parent Name'};
+  assert.ok(check(badGuardian).blockers.some(b=>b.field==='guardian_name'));
+  const badPhone={...base,contact_phone:'081-abc-1234',guardian_phone:'abc'};
+  assert.ok(check(badPhone).blockers.some(b=>b.field==='contact_phone'));
+  assert.ok(check(badPhone).blockers.some(b=>b.field==='guardian_phone'));
+  assert.equal(validateDocumentFilename('photo','6700000001.JPG','6700000001').valid,true);
+  assert.equal(validateDocumentFilename('photo','6700000001.png','6700000001').valid,true);
+  assert.equal(validateDocumentFilename('photo','other.jpg','6700000001').valid,false);
+  assert.equal(validateDocumentFilename('transcript','6700000001.pdf','6700000001').valid,true);
+  assert.equal(validateDocumentFilename('transcript','6700000001 (1).pdf','6700000001').valid,false);
+  assert.equal(validateDocumentFilename('resume','CV-6700000001.pdf','6700000001').valid,true);
+  assert.equal(validateDocumentFilename('resume','cv-6700000001.PDF','6700000001').valid,true);
+  assert.equal(validateDocumentFilename('resume','6700000001.pdf','6700000001').valid,false);
+  const core66=computeCoreGroupGpa({curriculum:'66',alternative:'CS216',courseAttempts:GROUPS['66'].map(g=>({code:g.length>1?'CS216':g[0],attempt:1,points:'3.5'}))});
+  assert.equal(core66.complete,true);assert.equal(core66.totalRequired,7);assert.equal(core66.gpa,'3.50');assert.equal(core66.allAtLeastC,true);
+  const belowC=computeCoreGroupGpa({curriculum:'66',alternative:'CS213',courseAttempts:GROUPS['66'].map((g,i)=>({code:g[0],attempt:1,points:i===0?'1.5':'4'}))});
+  assert.equal(belowC.complete,true);assert.equal(belowC.allAtLeastC,false);assert.deepEqual(belowC.belowCCodes,['CS100']);
 });
 
 test('old submitted snapshots keep their form version, payload and declarations without retroactive additions',async()=>{
@@ -285,7 +314,7 @@ test('Phase 1 PostgreSQL + real private bytes: isolated application lifecycle an
       await q("INSERT INTO phase1_cycle_windows(cycle_id,opens_at,closes_at) VALUES($1,now()-interval '1 day',now()+interval '1 day')",[cycle]);
       pol=policy('66');pol.data=faculty.policyData('66');await q(`INSERT INTO phase1_policies(id,cycle_id,curriculum,version,source_year,source,verified,synthetic,data)
         VALUES($1,$2,'66',1,2568,'synthetic test only',true,true,$3)`,[pol.id,cycle,JSON.stringify(pol.data)]);
-      for(const kind of ['transcript','conduct','photo'])await attach(kind);
+      for(const kind of ['transcript','photo'])await attach(kind);
       assert.equal((await service.readiness(actor,app.id)).can_submit,true);
       assert.equal((await new ApplicationService({pool,documentStore:store}).readiness(actor,app.id)).can_submit,false);
       const before=app.version;
@@ -334,7 +363,7 @@ test('Phase 1 PostgreSQL + real private bytes: isolated application lifecycle an
       assert.equal((await service.get(actor,app.id)).documents.length,0);
       await q("UPDATE phase1_uploads SET expires_at=now()-interval '1 second' WHERE id=$1",[empty.ticket_id]);
       await assert.rejects(service.localContent(actor,app.id,empty.ticket_id,pdf),e=>e.code==='UPLOAD_EXPIRED');
-      for(const kind of ['resume','transcript','conduct','photo'])await attach(kind);
+      for(const kind of ['resume','transcript','photo'])await attach(kind);
       const ticket=await service.beginUpload(actor,app.id,{...command(),...metadata('resume')});await service.localContent(actor,app.id,ticket.ticket_id,pdf);
       const oldVersion=app.version,oldDocuments=copyDocuments(app.documents);
       const outcomes=await Promise.allSettled([
@@ -354,7 +383,7 @@ test('Phase 1 PostgreSQL + real private bytes: isolated application lifecycle an
       const pending=await service.beginUpload(actor,app.id,{...command(),...metadata('resume')});
       await service.localContent(actor,app.id,pending.ticket_id,pdf);
       const op={...command(),expected_policy_id:pol.id};app=await service.submit(actor,app.id,op);
-      assert.equal(app.status,'SUBMITTED');assert.equal(app.submission.snapshot.documents.length,4);
+      assert.equal(app.status,'SUBMITTED');assert.equal(app.submission.snapshot.documents.length,3);
       assert.equal(app.form_version,2);assert.equal(app.submission.snapshot.form_version,2);
       assert.equal(app.submission.snapshot.payload.contact_email,'contact@example.invalid');
       assert.equal(app.submission.snapshot.payload.english_full_name,'Synthetic Test Student');
