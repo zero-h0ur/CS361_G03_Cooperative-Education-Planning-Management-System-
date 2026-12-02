@@ -3,6 +3,7 @@ import form from '../../shared/application-form.js';
 import {createWorkspaceIcon} from '../ui/workspace-presentation.js';
 import {renderStudentPageHeader,formatStudentDate} from './workspace-components.js';
 import {assertCommittedDelivery,hasCommittedDelivery} from './application-receipt.js';
+import {renderApplicationResult} from './application-result.js';
 import accessMessages from '../../shared/application-access.js';
 import faculty from '../../shared/faculty-criteria.js';
 
@@ -55,13 +56,13 @@ function removeRecovery(appId) {
   }
 }
 
-export function renderApplicationEditor({client,application,signal,onSessionExpired,onBack,setLeaveGuard,autoSaveDelayMs=1000}={}) {
+export function renderApplicationEditor({client,workflowClient,application,signal,onSessionExpired,onBack,setLeaveGuard,autoSaveDelayMs=1000}={}) {
   const root=node('div','application-editor student-editor');
   root.dataset.studentPage='true';
   let app=application,draft=copy(app.payload || {}),dirty=false,busy=false,saving=false,saveFailed=false,checkingReadiness=false;
   let result=null,activeStep=app.status==='SUBMITTED'?5:0,message='',errors=[],confirming=false,hasError=false,consentChecked=false;
   let saveTimer=null,savePromise=null,saveQueued=false,hasAutoSavedOnce=false;
-  let pendingRecovery=null;
+  let pendingRecovery=null,resultPanel;
   const attempts=new Map(),uploadingKinds=new Map(),uploadErrors=new Map(),touched=new Set();
   const uiState={
     thaiFirst:'',thaiLast:'',
@@ -69,7 +70,6 @@ export function renderApplicationEditor({client,application,signal,onSessionExpi
     guardianFirst:'',guardianLast:'',
     guardianRelSelect:'',guardianRelOther:''
   };
-
   const maintenanceReadOnly=()=>app.access?.read_only===true;
   const readOnly=()=>maintenanceReadOnly() || app.access?.can_edit===false || !['DRAFT','NEEDS_REVISION'].includes(app.status) || app.availability?.can_edit===false || app.status==='NEEDS_REVISION' && app.availability?.can_edit!==true;
   const pendingAcademic=()=>app.official?.identity_source==='TU_ONBOARDING' && app.official?.registration?.study_source==='self_reported';
@@ -1310,7 +1310,6 @@ export function renderApplicationEditor({client,application,signal,onSessionExpi
     s.append(grid);
     return s;
   }
-
   function reviewGroup(parent,index,rows) {
     const group=node('section','application-review-group'),heading=node('div','application-review-heading');
     const edit=button(readOnly()?'ดูส่วนนี้':'แก้ไขส่วนนี้',()=>{void showStep(index);});
@@ -1329,6 +1328,10 @@ export function renderApplicationEditor({client,application,signal,onSessionExpi
   function review() {
     const s=card('application-review','ตรวจทานก่อนส่งใบสมัคร','ตรวจข้อมูลและเอกสารให้ครบ การส่งใบสมัครไม่ใช่การได้รับคัดเลือกเข้าแผนสหกิจศึกษา');
     if(app.status==='SUBMITTED' && (app.form_version || 1)<2)s.append(node('p','application-notice','ใบสมัครนี้ใช้แบบฟอร์มฉบับเดิม ช่องใหม่และคำรับรองเพิ่มเติมจะไม่ถูกเติมย้อนหลัง'));
+    if(workflowClient && !app.preview && hasCommittedDelivery(app)) {
+      resultPanel ??= renderApplicationResult(workflowClient,app,{signal,onSessionExpired});
+      s.append(resultPanel);
+    }
     if(checkingReadiness) {
       const loading=node('p','application-notice','กำลังตรวจความพร้อมของข้อมูลและเอกสาร…');
       loading.setAttribute('role','status');s.append(loading);

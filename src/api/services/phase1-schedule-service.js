@@ -2,13 +2,15 @@ const { randomUUID, createHash } = require('node:crypto');
 const { getPool } = require('../../db/connection');
 const v = require('./workflow-input');
 const {syncCoordinatorConfirmation,confirmationWindow:reconcileConfirmation}=require('./phase1-schedule-compat');
+const intakeControl = require('../../db/intake-control');
 const {
   UnauthorizedError,
   ForbiddenError,
   ValidationError,
   ConflictError,
   InvalidStateTransitionError,
-  NotFoundError
+  NotFoundError,
+  ServiceUnavailableError
 } = require('../errors');
 const {
   PHASE1_TIMEZONE,
@@ -32,6 +34,15 @@ function parseIso(val, fieldName) {
     throw new ValidationError(`รูปแบบวันที่ของ ${fieldName} ไม่ถูกต้อง`);
   }
   return d.toISOString();
+}
+
+async function publicationReady(db) {
+  const { rows } = await db.query(`SELECT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgrelid = to_regclass(current_schema() || '.phase1_cycle_windows')
+      AND tgname = 'phase1_materialize_published_results' AND tgenabled IN ('O', 'A')
+  ) AS ready`);
+  return rows[0]?.ready === true;
 }
 
 class Phase1ScheduleService {
@@ -106,7 +117,7 @@ class Phase1ScheduleService {
       closesAt: round.closes_at,
       nearDeadlineHours: nearHours
     });
-    const controlled=await require('../../db/intake-control').effective(db,cycleId,null);
+    const controlled=await intakeControl.effective(db,cycleId,null);
     if(controlled){const state={...controlled.intake};if(round.status!=='OPEN'){state.is_open=false;state.reason='ROUND_CLOSED';}applicationWindow={state:state.is_open?'OPEN':state.reason==='UPCOMING'?'UPCOMING':'CLOSED',
       is_open:state.is_open,is_closed:!state.is_open,is_upcoming:state.reason==='UPCOMING',is_unscheduled:state.reason==='UNCONFIGURED',
       is_near_deadline:false,remaining_ms:null,opens_at:state.opens_at,closes_at:state.closes_at,intake:state};}
@@ -140,6 +151,7 @@ class Phase1ScheduleService {
       confirmation_window: confirmationWindow,
       announced_at: round.announced_at,
       announced_by: round.announced_by,
+      publication_ready: actor?.role === 'COORDINATOR' && Boolean(round.version || controlled) && await publicationReady(db),
       near_deadline_hours: nearHours,
       version: round.version || 1,
       updated_at: round.updated_at || null,
@@ -345,25 +357,14 @@ class Phase1ScheduleService {
 
       const confirmationOpensAt = parseIso(input.confirmation_opens_at, 'วันเปิดยืนยันสิทธิ์');
       const confirmationClosesAt = parseIso(input.confirmation_closes_at, 'วันสิ้นสุดยืนยันสิทธิ์');
-      const currentNow = this.now();
-
       if (new Date(confirmationClosesAt) <= new Date(confirmationOpensAt)) {
         throw new ValidationError('วันสิ้นสุดยืนยันสิทธิ์ต้องอยู่หลังวันเปิดยืนยันสิทธิ์');
-      }
-      if (new Date(confirmationClosesAt) <= currentNow) {
-        throw new ValidationError('วันสิ้นสุดยืนยันสิทธิ์ต้องอยู่ในอนาคต');
       }
 
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`phase1:cycle:${cycleId}`]);
 
       const curRes = await client.query('SELECT * FROM phase1_cycle_windows WHERE cycle_id = $1 FOR UPDATE', [cycleId]);
       const cur = curRes.rows[0];
-      if (!cur) {
-        throw new ValidationError('กรุณากำหนดช่วงเวลารับสมัครก่อนประกาศผล');
-      }
-      if (new Date(confirmationClosesAt) <= new Date(cur.closes_at)) {
-        throw new ValidationError('วันสิ้นสุดยืนยันสิทธิ์ต้องอยู่หลังวันปิดรับสมัคร');
-      }
 
       const reqHash = hashPayload({
         actorId:actor.userId,action:'announce',
@@ -387,10 +388,27 @@ class Phase1ScheduleService {
         throw new ConflictError('Operation ID นี้ถูกใช้กับการประกาศผลอื่นแล้ว', 'IDEMPOTENCY_KEY_REUSED');
       }
 
-      if(cur.version!==expected_version)throw new ConflictError('กำหนดการเปลี่ยนแล้ว กรุณาโหลดล่าสุด','STALE_RECORD_CONFLICT');
-      await syncCoordinatorConfirmation(client,cycleId,{opens_at:cur.opens_at,closes_at:cur.closes_at,
-        confirmation_opens_at:confirmationOpensAt,confirmation_closes_at:confirmationClosesAt},actor.userId);
-      const newVersion = cur.version + 1;
+      if((cur?.version || 1)!==expected_version)throw new ConflictError('กำหนดการเปลี่ยนแล้ว กรุณาโหลดล่าสุด','STALE_RECORD_CONFLICT');
+      if (cur?.announced_at) throw new InvalidStateTransitionError('ประกาศผลรอบนี้แล้ว');
+      const currentNow = this.now();
+      if (new Date(confirmationOpensAt) < currentNow) {
+        throw new ValidationError('วันเริ่มยืนยันสิทธิ์ต้องไม่อยู่ก่อนเวลาประกาศผล');
+      }
+      if (!await publicationReady(client)) {
+        throw new ServiceUnavailableError('ระบบยังไม่พร้อมประกาศผล', 'PHASE1_PUBLICATION_UPGRADE_REQUIRED');
+      }
+      const intake = await intakeControl.effective(client, cycleId, null);
+      const intakeClosed = intake ? ['CLOSED', 'EXPIRED'].includes(intake.intake.reason) : cur && currentNow >= new Date(cur.closes_at);
+      if (!intakeClosed) throw new InvalidStateTransitionError('กรุณาปิดรับสมัครก่อนประกาศผล');
+      const period = cur || await intakeControl.closedPeriod(client,cycleId,intake.intake);
+      if(!period)throw new InvalidStateTransitionError('ยังไม่มีประวัติเปิดและปิดรับสมัครของรอบนี้');
+      if(new Date(confirmationClosesAt)<=new Date(period.closes_at))
+        throw new ValidationError('วันสิ้นสุดยืนยันสิทธิ์ต้องอยู่หลังวันปิดรับสมัคร');
+      if(!cur)await client.query(`INSERT INTO phase1_cycle_windows(cycle_id,opens_at,closes_at,updated_by)
+        VALUES($1,$2,$3,$4)`,[cycleId,period.opens_at,period.closes_at,actor.userId]);
+      await syncCoordinatorConfirmation(client,cycleId,{opens_at:period.opens_at,closes_at:period.closes_at,
+        confirmation_opens_at:confirmationOpensAt,confirmation_closes_at:confirmationClosesAt},actor.userId,{independentIntake:Boolean(intake)});
+      const newVersion = (cur?.version || 1) + 1;
       await client.query(
         `UPDATE phase1_cycle_windows
          SET announced_at = $2, announced_by = $3,
@@ -470,6 +488,9 @@ class Phase1ScheduleService {
       return { ...result, replayed: false };
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
+      if (err.constraint === 'phase1_publication_ready') {
+        throw new InvalidStateTransitionError('กรุณาตรวจว่ากรรมการยืนยันผลครบและรายชื่อตรงกับใบสมัครที่ส่งต่อ', 'PHASE1_PUBLICATION_INCOMPLETE');
+      }
       throw err;
     } finally {
       client.release();
@@ -515,52 +536,10 @@ class Phase1ScheduleService {
       if (dec.outcome === 'SELECTED' && dec.confirmation_status === 'PENDING_CONFIRMATION') {
         const closesAtDate = win.confirmation_closes_at ? new Date(win.confirmation_closes_at) : null;
         if (closesAtDate && currentNow >= closesAtDate) {
-          // Idempotent auto-waive processing
-          await client.query(
-            `UPDATE phase1_selection_results
-             SET confirmation_status = 'AUTO_WAIVED',
-                 auto_waived_at = $2,
-                 updated_at = $2,
-                 version = version + 1
-             WHERE id = $1 AND confirmation_status = 'PENDING_CONFIRMATION'`,
-            [dec.id, currentNow]
-          );
-
+          await this.autoWaive(client, cycleId, {...dec, user_id: student.user_id}, currentNow, actor.userId, 'EXPIRED');
           dec.confirmation_status = 'AUTO_WAIVED';
           dec.auto_waived_at = currentNow;
           dec.version += 1;
-
-          // Record auto-waived event
-          await client.query(
-            `INSERT INTO phase1_schedule_events(
-               id, cycle_id, event_type, actor_id, actor_role, student_id, payload
-             ) VALUES ($1, $2, 'CONFIRMATION_AUTO_WAIVED', $3, 'SYSTEM', $4, $5)`,
-            [
-              randomUUID(),
-              cycleId,
-              actor.userId,
-              student.id,
-              JSON.stringify({ auto_waived_at: currentNow.toISOString(), reason: 'EXPIRED' })
-            ]
-          );
-
-          // Add notification
-          const dedupeKey = `notif:auto_waived:${cycleId}:${student.id}`;
-          await client.query(
-            `INSERT INTO phase1_notifications(
-               id, cycle_id, recipient_user_id, recipient_role, event_type, dedupe_key, title, message, metadata
-             ) VALUES ($1, $2, $3, 'STUDENT', 'CONFIRMATION_AUTO_WAIVED', $4, $5, $6, $7)
-             ON CONFLICT (dedupe_key) DO NOTHING`,
-            [
-              randomUUID(),
-              cycleId,
-              student.user_id,
-              dedupeKey,
-              'หมดเวลายืนยันสิทธิ์สหกิจศึกษา',
-              'คุณไม่ได้ยืนยันสิทธิ์ในระยะเวลาที่กำหนด (ระบบสละสิทธิโดยอัตโนมัติ)',
-              JSON.stringify({ cycle_id: cycleId, auto_waived_at: currentNow.toISOString() })
-            ]
-          );
         }
       }
 
@@ -577,6 +556,7 @@ class Phase1ScheduleService {
         has_result: true,
         cycle_id: cycleId,
         student_id: student.id,
+        application_id: dec.application_id ?? null,
         outcome: dec.outcome,
         confirmation_status: dec.confirmation_status,
         announced_at: dec.announced_at,
@@ -684,28 +664,7 @@ class Phase1ScheduleService {
       if (currentNow >= closesAt) {
         // Automatically switch to AUTO_WAIVED if still pending
         if (dec.confirmation_status === 'PENDING_CONFIRMATION') {
-          await client.query(
-            `UPDATE phase1_selection_results
-             SET confirmation_status = 'AUTO_WAIVED',
-                 auto_waived_at = $2,
-                 updated_at = $2,
-                 version = version + 1
-             WHERE id = $1`,
-            [dec.id, currentNow]
-          );
-
-          await client.query(
-            `INSERT INTO phase1_schedule_events(
-               id, cycle_id, event_type, actor_id, actor_role, student_id, payload
-             ) VALUES ($1, $2, 'CONFIRMATION_AUTO_WAIVED', $3, 'SYSTEM', $4, $5)`,
-            [
-              randomUUID(),
-              cycleId,
-              actor.userId,
-              student.id,
-              JSON.stringify({ auto_waived_at: currentNow.toISOString(), reason: 'CUTOFF_EXCEEDED' })
-            ]
-          );
+          await this.autoWaive(client, cycleId, {...dec, user_id: student.user_id}, currentNow, actor.userId, 'CUTOFF_EXCEEDED');
         }
         await client.query('COMMIT');
         throw new InvalidStateTransitionError('คุณไม่ได้ยืนยันสิทธิ์ในระยะเวลาที่กำหนด (ระบบสละสิทธิโดยอัตโนมัติ)','CONFIRMATION_WINDOW_EXPIRED');
@@ -751,7 +710,7 @@ class Phase1ScheduleService {
           actor.userId,
           student.id,
           operation_id,
-          JSON.stringify({ request_hash: reqHash, result: resultData })
+          JSON.stringify({ request_hash: reqHash, result: resultData, application_id: dec.application_id ?? null, selection_result_id: dec.id })
         ]
       );
 
@@ -793,6 +752,31 @@ class Phase1ScheduleService {
     }
   }
 
+  // All callers hold a row lock and only pass a pending selection.
+  async autoWaive(client, cycleId, result, now, actorId, reason) {
+    const at = now.toISOString();
+    await client.query(
+      `UPDATE phase1_selection_results
+       SET confirmation_status = 'AUTO_WAIVED', auto_waived_at = $2, updated_at = $2, version = version + 1
+       WHERE id = $1 AND confirmation_status = 'PENDING_CONFIRMATION'`,
+      [result.id, now]
+    );
+    await client.query(
+      `INSERT INTO phase1_schedule_events(id, cycle_id, event_type, actor_id, actor_role, student_id, payload)
+       VALUES ($1, $2, 'CONFIRMATION_AUTO_WAIVED', $3, 'SYSTEM', $4, $5)`,
+      [randomUUID(), cycleId, actorId, result.student_id, JSON.stringify({
+        auto_waived_at: at, reason, application_id: result.application_id ?? null, selection_result_id: result.id
+      })]
+    );
+    await client.query(
+      `INSERT INTO phase1_notifications(id, cycle_id, recipient_user_id, recipient_role, event_type, dedupe_key, title, message, metadata)
+       VALUES ($1, $2, $3, 'STUDENT', 'CONFIRMATION_AUTO_WAIVED', $4, $5, $6, $7)
+       ON CONFLICT (dedupe_key) DO NOTHING`,
+      [randomUUID(), cycleId, result.user_id, `notif:auto_waived:${cycleId}:${result.student_id}`, 'หมดเวลายืนยันสิทธิ์สหกิจศึกษา',
+        'คุณไม่ได้ยืนยันสิทธิ์ในระยะเวลาที่กำหนด (ระบบสละสิทธิโดยอัตโนมัติ)', JSON.stringify({cycle_id: cycleId, auto_waived_at: at})]
+    );
+  }
+
   async processExpiredConfirmations(actor, cycleId) {
     const client = await this.pool.connect();
     try {
@@ -817,7 +801,7 @@ class Phase1ScheduleService {
       }
 
       const expired = await client.query(
-        `SELECT r.id, r.student_id, s.user_id
+        `SELECT r.id, r.student_id, r.application_id, s.user_id
          FROM phase1_selection_results r
          JOIN students s ON s.id = r.student_id
          WHERE r.cycle_id = $1 AND r.outcome = 'SELECTED' AND r.confirmation_status = 'PENDING_CONFIRMATION'
@@ -825,53 +809,12 @@ class Phase1ScheduleService {
         [cycleId]
       );
 
-      let updatedCount = 0;
       for (const row of expired.rows) {
-        await client.query(
-          `UPDATE phase1_selection_results
-           SET confirmation_status = 'AUTO_WAIVED',
-               auto_waived_at = $2,
-               updated_at = $2,
-               version = version + 1
-           WHERE id = $1`,
-          [row.id, currentNow]
-        );
-
-        await client.query(
-          `INSERT INTO phase1_schedule_events(
-             id, cycle_id, event_type, actor_id, actor_role, student_id, payload
-           ) VALUES ($1, $2, 'CONFIRMATION_AUTO_WAIVED', $3, 'SYSTEM', $4, $5)`,
-          [
-            randomUUID(),
-            cycleId,
-            actor?.userId || null,
-            row.student_id,
-            JSON.stringify({ auto_waived_at: currentNow.toISOString(), reason: 'BATCH_SWEEP' })
-          ]
-        );
-
-        const dedupeKey = `notif:auto_waived:${cycleId}:${row.student_id}`;
-        await client.query(
-          `INSERT INTO phase1_notifications(
-             id, cycle_id, recipient_user_id, recipient_role, event_type, dedupe_key, title, message, metadata
-           ) VALUES ($1, $2, $3, 'STUDENT', 'CONFIRMATION_AUTO_WAIVED', $4, $5, $6, $7)
-           ON CONFLICT (dedupe_key) DO NOTHING`,
-          [
-            randomUUID(),
-            cycleId,
-            row.user_id,
-            dedupeKey,
-            'หมดเวลายืนยันสิทธิ์สหกิจศึกษา',
-            'คุณไม่ได้ยืนยันสิทธิ์ในระยะเวลาที่กำหนด (ระบบสละสิทธิโดยอัตโนมัติ)',
-            JSON.stringify({ cycle_id: cycleId, auto_waived_at: currentNow.toISOString() })
-          ]
-        );
-
-        updatedCount++;
+        await this.autoWaive(client, cycleId, row, currentNow, actor?.userId || null, 'BATCH_SWEEP');
       }
 
       await client.query('COMMIT');
-      return { count: updatedCount, processed: true };
+      return { count: expired.rows.length, processed: true };
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;

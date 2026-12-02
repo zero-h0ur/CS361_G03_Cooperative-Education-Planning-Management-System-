@@ -8,6 +8,8 @@ import {readReviewedMigrations} from '../scripts/operations/reviewed-migrations.
 import application from '../src/api/services/application-service.js';
 import coordinator from '../src/api/services/coordinator-workspace-service.js';
 import committee from '../src/api/services/committee-workspace.js';
+import scheduleService from '../src/api/services/phase1-schedule-service.js';
+import intakeControls from '../src/api/services/intake-control-service.js';
 import form from '../src/shared/application-form.js';
 const url=process.env.COORDINATOR_TEST_DATABASE_URL;
 
@@ -51,6 +53,7 @@ test('Coordinator Phase 1 review, retained corrections, schedule concurrency, sc
     const appService=new application.ApplicationService({pool:runtime,allowSyntheticPolicy:true,documentStore:{downloadTarget:async()=>({url:'https://files.example.invalid/signed',method:'GET'})}});
     const review=new coordinator.CoordinatorWorkspaceService({pool:runtime,allowSyntheticPolicy:true});
     const board=new committee.CommitteeWorkspaceService({pool:runtime,allowSyntheticPolicy:true});
+    const publisher=new scheduleService.Phase1ScheduleService({pool:runtime,now:()=>new Date(at(24))});
     const command=version=>({operation_id:ids(),expected_version:version});
     let app=await appService.create(student,{operation_id:ids(),cycle_id:cycle});
     const payload={academic_criteria_acknowledgement:faculty.ID,curriculum:'66',gpax:'3.12',declared_group_gpa:'2.8',gpax_reporting_term:'2/2568',name_prefix:'Mx',thai_full_name:'นักศึกษาสมมติ',english_full_name:'Synthetic Student',
@@ -142,6 +145,14 @@ test('Coordinator Phase 1 review, retained corrections, schedule concurrency, sc
       await assert.rejects(review.review(coord,app.id,{...command(3),submission_id:app.submission.id,reason:'late'},'return'),e=>e.statusCode===422);
       await assert.rejects(board.mutate(actor(members[0],'COMMITTEE'),view.cohort_id,{...command(0),action:'propose',normal:1,special:0,reason:'stale'}),e=>e.statusCode===409);
     });
+    await t.test('publication without a finalized Committee decision rolls back the schedule and results',async()=>{
+      const before=await publisher.getSchedule(cycle,coord);
+      const body={...command(before.version),confirmation_opens_at:at(25),confirmation_closes_at:at(48)};
+      await assert.rejects(publisher.announceResults(coord,cycle,body),e=>e.code==='PHASE1_PUBLICATION_INCOMPLETE');
+      assert.equal((await publisher.getSchedule(cycle,coord)).announced_at,null);
+      assert.equal((await publisher.getSchedule(cycle,coord)).version,before.version);
+      assert.equal((await pool.query('SELECT count(*)::int AS n FROM phase1_selection_results')).rows[0].n,0);
+    });
     await t.test('real Committee finalization returns both outcome rosters to Coordinator, independent of filters/page, without read side effects',async()=>{
       await pool.query("UPDATE phase1_cycle_windows SET closes_at=now()+interval '1 hour' WHERE cycle_id=$1",[cycle]);
       await pool.query("INSERT INTO phase1_academic_profiles(student_id,curriculum,entry_year,institution,source,verified_by) VALUES($1,'66',2567,'TU_CS','synthetic',$2)",[draftStudent,coordId]);
@@ -178,6 +189,52 @@ test('Coordinator Phase 1 review, retained corrections, schedule concurrency, sc
       assert.equal((await review.getSchedule(coord,cycle)).can_edit,false);
       const latest=await review.getSchedule(coord,cycle);
       await assert.rejects(review.saveSchedule(coord,cycle,{...body,...command(latest.version),expected_window_version:latest.window_version}),e=>e.statusCode===403);
+    });
+    await t.test('publication derives both outcomes from finalized applications and exact cutoff wins against a concurrent confirmation',async()=>{
+      await pool.query('UPDATE selection_cohorts SET coordinator_id=$2 WHERE id=$1',[cohorts[1],coordId]);
+      // A controlled test round has no legacy window until publication.
+      const controlsSql=readFileSync(new URL('../src/db/upgrades/022_coordinator_intake_controls.sql',import.meta.url),'utf8');
+      await pool.query(controlsSql.slice(controlsSql.indexOf('CREATE TABLE phase1_intake_controls')).replaceAll('coed_app',runtimeRole));
+      await pool.query('DELETE FROM phase1_cycle_windows WHERE cycle_id=$1',[cycle]);
+      await pool.query("INSERT INTO phase1_intake_controls(cycle_id,mode,version,updated_by) VALUES($1,'CLOSED',1,$2)",[cycle,coordId]);
+      const controls=new intakeControls.IntakeControlService({pool:runtime});
+      await controls.set(coord,cycle,{...command(1),mode:'MANUAL_OPEN'});
+      await pool.query('SELECT pg_sleep(0.005)');
+      await controls.set(coord,cycle,{...command(2),mode:'CLOSED'});
+      assert.equal((await publisher.getStudentDecision(student,cycle)).has_result,false);
+      const before=await publisher.getSchedule(cycle,coord);
+      assert.equal(before.publication_ready,true);
+      const body={...command(before.version),confirmation_opens_at:at(25),confirmation_closes_at:at(48)};
+      const announced=await publisher.announceResults(coord,cycle,body);
+      assert.equal(announced.selected_count,1);
+      const storedPeriod=(await pool.query('SELECT opens_at,closes_at FROM phase1_cycle_windows WHERE cycle_id=$1',[cycle])).rows[0];
+      const intakeEvent=(await pool.query('SELECT previous_state,next_state FROM phase1_intake_control_events WHERE cycle_id=$1 ORDER BY id DESC LIMIT 1',[cycle])).rows[0];
+      assert.equal(storedPeriod.opens_at.getTime(),Date.parse(intakeEvent.previous_state.opens_at));
+      assert.equal(storedPeriod.closes_at.getTime(),Date.parse(intakeEvent.next_state.updated_at));
+      assert.equal((await publisher.announceResults(coord,cycle,body)).replayed,true);
+      const outcomes=await pool.query('SELECT application_id,student_id,outcome,decided_by FROM phase1_selection_results WHERE cycle_id=$1',[cycle]);
+      assert.equal(outcomes.rowCount,2);
+      assert.deepEqual(outcomes.rows.find(row=>row.student_id===studentId),{application_id:app.id,student_id:studentId,outcome:'SELECTED',decided_by:members[0]});
+      assert.equal(outcomes.rows.find(row=>row.student_id===draftStudent).application_id,draft.id);
+      const pending=await publisher.getStudentDecision(student,cycle);
+      assert.equal(pending.confirmation_status,'PENDING_CONFIRMATION');
+      assert.equal((await publisher.getStudentDecision(draftActor,cycle)).outcome,'NOT_SELECTED');
+      const atCutoff=new scheduleService.Phase1ScheduleService({pool:runtime,now:()=>new Date(at(48))});
+      const [confirmation]=await Promise.allSettled([
+        atCutoff.respondConfirmation(student,cycle,command(pending.version),'CONFIRM'),
+        atCutoff.processExpiredConfirmations(coord,cycle)
+      ]);
+      assert.equal(confirmation.status,'rejected');
+      assert.equal((await atCutoff.getStudentDecision(student,cycle)).confirmation_status,'AUTO_WAIVED');
+      assert.equal((await pool.query("SELECT count(*)::int AS n FROM phase1_schedule_events WHERE cycle_id=$1 AND student_id=$2 AND event_type='CONFIRMATION_AUTO_WAIVED'",[cycle,studentId])).rows[0].n,1);
+      const details=await review.detail(coord,app.id);
+      assert.equal(details.submission_history[0].submitted_by,studentUser);
+      assert.deepEqual(details.review_history.map(item=>[item.action,item.actor_id]),[['return',coordId],['forward',coordId]]);
+      assert.equal(details.result_history.decided_by,members[0]);
+      assert.equal(details.result_history.announced_by,coordId);
+      assert.equal(details.result_history.responses.length,1);
+      assert.equal(details.result_history.responses[0].event_type,'CONFIRMATION_AUTO_WAIVED');
+      assert.equal((await publisher.listNotifications(student)).notifications.filter(item=>item.event_type==='CONFIRMATION_AUTO_WAIVED').length,1);
     });
   }finally{
     await runtime?.end();await pool?.end();await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);await admin.query(`DROP ROLE IF EXISTS ${runtimeRole}`);await admin.end();

@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { TARGET, digest, validateConfig, validatePayload, credentials, createBootstrap, runSchema } from '../scripts/loadtest/b2-bootstrap.mjs';
-import { readReviewedMigrations } from '../scripts/operations/reviewed-migrations.mjs';
+import { readModule10Migrations } from '../scripts/loadtest/database.mjs';
 import { appendPolicy, removeOwned, preserve, equal, sgRulesPreserved, packageBootstrap, stripSecretPermissions } from '../scripts/loadtest/b2-operator.mjs';
 import { readZipEntry } from '../scripts/operations/zip-archive.mjs';
-export const payload = { migrations: readReviewedMigrations().map(({ name, checksum, sql }) => ({ name, checksum, sql })),
+export const payload = { migrations: readModule10Migrations().map(({ name, checksum, sql }) => ({ name, checksum, sql })),
   grants: readFileSync(new URL('../scripts/loadtest/runtime-grants.sql', import.meta.url), 'utf8') };
 const now = 1700000000000;
 const config = { host: TARGET.host, database: TARGET.database, owner: TARGET.owner, ownerSecret: TARGET.ownerSecret,

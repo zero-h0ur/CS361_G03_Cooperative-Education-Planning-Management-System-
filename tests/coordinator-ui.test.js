@@ -229,6 +229,21 @@ test('results dashboard shows saved winners/losers separately, independent of fo
  find(updated,'ดูใบสมัคร').click();await flush();expect(root.querySelector('dialog').textContent).toContain('นักศึกษาตัวอย่าง 02');
  expect(request.mock.calls.some(([,o])=>o?.method==='POST')).toBe(false);
 });
+test('Coordinator verifies dates and explicitly publishes the tracked round in Bangkok time',async()=>{
+ const calls=[];let announced;
+ const {root}=await setup({page:'tracking',scenario:'results-complete',wrap:request=>async(path,options)=>{
+   if(path.endsWith('/announce')){calls.push({path,...options});announced='2026-12-02T11:00:00Z';return {announced_at:announced};}
+   if(path.startsWith('/api/v4/cycles/')&&path.endsWith('/schedule'))return {version:4,publication_ready:true,application_window:{is_open:false}};
+   const data=await request(path,options);return path.includes('/tracking?')?{...data,announced_at:announced}:data;
+ }});
+ find(root,'ประกาศผลให้นักศึกษา').click();await flush();
+ const dialog=root.querySelector('dialog');const [opens,closes]=dialog.querySelectorAll('input');
+ opens.value='2026-12-02T19:00';closes.value='2026-12-03T19:00';
+ expect(calls).toHaveLength(0);
+ find(dialog,'ยืนยันประกาศผล').click();await flush();
+ expect(calls).toHaveLength(1);expect(calls[0].body).toMatchObject({expected_version:4,confirmation_opens_at:'2026-12-02T19:00:00+07:00',confirmation_closes_at:'2026-12-03T19:00:00+07:00'});
+ expect(root.querySelector('.coord-tracking-actions').textContent).toContain('ประกาศผลแล้ว');
+});
 test.each(['results-pending','results-incomplete','results-scoped'])('%s never labels current applicants as rejected or leaks a result roster',async scenario=>{
  const {root}=await setup({page:'tracking',scenario}),dashboard=root.querySelector('.coord-results-dashboard');
  expect(dashboard.querySelectorAll('tbody tr')).toHaveLength(0);expect([...dashboard.querySelectorAll('.coord-result-metrics dd')].slice(2).map(n=>n.textContent)).toEqual(['—','—']);

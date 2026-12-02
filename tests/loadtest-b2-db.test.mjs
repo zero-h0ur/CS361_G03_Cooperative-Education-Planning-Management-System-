@@ -2,13 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
-import { localTarget } from '../scripts/loadtest/database.mjs';
+import { localTarget, readModule10Migrations } from '../scripts/loadtest/database.mjs';
 import { assertEmpty, runSchema, verifyCatalog } from '../scripts/loadtest/b2-bootstrap.mjs';
-import { readReviewedMigrations } from '../scripts/operations/reviewed-migrations.mjs';
 const url = process.env.LOADTEST_PREP_TEST_DATABASE_URL;
 localTarget(url);
 const client = new pg.Client({ connectionString: url });
-const payload = { migrations: readReviewedMigrations().map(({ name, checksum, sql }) => ({ name, checksum, sql })),
+const payload = { migrations: readModule10Migrations().map(({ name, checksum, sql }) => ({ name, checksum, sql })),
   grants: readFileSync(new URL('../scripts/loadtest/runtime-grants.sql', import.meta.url), 'utf8') };
 test.before(async () => { await client.connect(); });
 test.after(async () => { await client.end(); });

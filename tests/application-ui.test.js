@@ -104,7 +104,6 @@ test('Step 1 validates split Thai/English names, numeric phone, and @ email befo
   email.value='valid@example.invalid';email.dispatchEvent(new Event('input'));
   expect(nextBtn().disabled).toBe(false);
 });
-
 test('Step 2 blocks Next on GPAX < 2.75, auto-computed core GPA < 2.50, or missing CS180 / CS262|331|240',async()=>{
   const {root}=await editor('application-ready');
   root.querySelector('[aria-controls="application-academic"]').click();await flush();
@@ -147,6 +146,23 @@ test('Step 2 blocks Next on GPAX < 2.75, auto-computed core GPA < 2.50, or missi
   }
   expect(nextBtn().disabled).toBe(true);
   expect(root.querySelector('#application-additional-studies').textContent).toContain('คพ.262 / คพ.331 / คพ.240');
+});
+
+test('published result on the retained application is reloaded after the student confirms',async()=>{
+  const client=createApplicationPreview({scenario:'application-submitted'}),app=await client.get(ID);
+  const application={...app,preview:false,delivery_receipt:{status:'QUEUED_FOR_COORDINATOR',application_id:app.id,cycle_id:app.cycle_id,
+    application_version:app.version,submission_id:app.submission?.id,department:'CS',program:'regular',submitted_at:'2026-12-02T09:00:00Z'}};
+  let confirmation_status='PENDING_CONFIRMATION';
+  const workflowClient={request:jest.fn(async(path,options)=>{
+    if(options.method==='POST')confirmation_status='CONFIRMED';
+    return {has_result:true,application_id:app.id,outcome:'SELECTED',confirmation_status,version:1,confirmation_window:{is_open:true,closes_at:'2026-12-03T09:00:00Z'}};
+  })};
+  window.confirm.mockReturnValue(true);
+  const root=renderApplicationEditor({client,workflowClient,application,signal:controller.signal});document.body.append(root);
+  button(root,'โหลดผลล่าสุด').click();await flush();
+  button(root,'ยืนยันสิทธิ์').click();await flush();
+  expect(workflowClient.request).toHaveBeenCalledWith(`/api/v4/cycles/${app.cycle_id}/confirm`,expect.objectContaining({method:'POST',body:expect.objectContaining({expected_version:1})}));
+  expect(root.textContent).toContain('ยืนยันสิทธิ์แล้ว');
 });
 
 test('Step 2 renders 2-year reporting term dropdown (preserving legacy text) and compact × remove button ahead of repeat attempt labels',async()=>{
