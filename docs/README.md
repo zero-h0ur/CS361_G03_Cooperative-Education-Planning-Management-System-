@@ -24,6 +24,8 @@
 | เหตุผลและ tradeoffs | [Decisions index](decisions/README.md) | บันทึกการตัดสินใจ |
 | AWS รุ่นใด เปิด/ปิดอะไร | [Current deployment](operations/current-deployment.md) | หลักฐาน Deploy แบบระบุวันที่ |
 | ทดสอบ intake อย่างไร/ข้อจำกัด | [Student intake verification](operations/student-intake-verification.md) | ผลทดสอบและวิธีตรวจ |
+| ตรวจปัญหา กู้คืน และติดตามต้นทุน V4 | [V4 availability and recovery](operations/v4-availability-recovery-readiness.md) | คู่มือและหลักฐาน #146 |
+| ตรวจรับ Phase 1 และส่งต่อ V4 | [V4 release handover](operations/v4-release-handover.md), [ผล TC1/TC2](evidence/v4-phase1-acceptance.md) | คู่มือและหลักฐาน #147 |
 | พัฒนาในเครื่อง/ข้อมูลจำลอง | [Team Dev/Test](operations/team-dev-test.md), [UI Preview](frontend/local-ui-preview.md) | คู่มือ local; อ่านข้อจำกัด suite ใหม่ด้วย |
 | Branch/PR/review | [CONTRIBUTING](../CONTRIBUTING.md) | กระบวนการทีม |
 | สิทธิ์ Repo/AWS ต่างจาก role ในแอปอย่างไร | [Team access](operations/team-access.md) | คู่มือสิทธิ์; ไม่ใช่รายการอนุมัติใหม่ |
@@ -81,3 +83,5 @@
 
 - [Coordinator review-window verification](operations/review-window-verification.md): local independent date setup, migration trial and testing limits (2026-11-10).
 - [Coordinator Committee-results contract](api/v4-coordinator-results.md) และ [local verification](operations/coordinator-results-verification.md): Dashboard อ่านผลที่ยืนยันแล้ว แยกจากการตัดสิน/ประกาศผล (2026-11-10).
+- [V4 availability & recovery readiness (#146)](operations/v4-availability-recovery-readiness.md): จุดล้มเหลว, ช่องทางตรวจปัญหา, rollback/snapshot และข้อจำกัดที่ทีมยอมรับ (2026-12-02).
+- [V4 release verification & handover (#147)](operations/v4-release-handover.md): ความสอดคล้องโค้ด/Deploy, ผลตรวจ local, คู่มือ Test Access และรายการงานค้าง (2026-12-02).
