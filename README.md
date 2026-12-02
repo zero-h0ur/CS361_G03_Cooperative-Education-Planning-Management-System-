@@ -86,9 +86,11 @@ Backend ตรวจ role, ownership, scope, state และ version ก่อ�
 
 ## โครงสร้างระบบ
 
-![CO-ED V3 architecture](docs/architecture/G03-V3-architecture.png)
+![CO-ED V4 architecture](docs/architecture/G03-V4-architecture.png)
 
-ภาพสถาปัตยกรรม V3 เดิมวันที่ 19 ต.ค. 2569 เก็บไว้แสดงฐานการออกแบบของโครงการ ไม่ใช่สถานะ AWS ปัจจุบัน และยังไม่รวม TU onboarding/intake รุ่นใหม่ ดูส่วนขยายใน [V4 architecture](docs/architecture/G03-V4-architecture.md) ส่วนบริบทเดิมอยู่ใน [V3 architecture](docs/architecture/G03-V3-architecture.md) และ [V3 workflow](docs/architecture/G03-V3-workflow.png)
+ภาพสถาปัตยกรรม V4 ณ วันที่ 2 พ.ย. 2569 แสดงโครงสร้างช่วงย้ายบัญชี AWS และเริ่ม Phase 1 ดูรายละเอียด TU Login ที่เพิ่มภายหลังและสถานะการใช้ S3 ใน [V4 architecture](docs/architecture/G03-V4-architecture.md) และ [บันทึกการ Deploy](docs/operations/current-deployment.md)
+
+รายละเอียดรุ่นก่อนอยู่ใน [V3 architecture](docs/architecture/G03-V3-architecture.md) และ [V3 workflow](docs/architecture/G03-V3-workflow.png)
 
 ระบบเป็นเว็บแอปที่แยกหน้าจอ กฎการทำงาน และที่เก็บข้อมูลออกจากกัน เพื่อให้ดูแลสิทธิ์และประวัติการทำรายการได้จากส่วนกลาง
 
