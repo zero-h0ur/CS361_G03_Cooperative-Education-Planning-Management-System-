@@ -80,3 +80,4 @@
 
 - [Coordinator review-window verification](operations/review-window-verification.md): local independent date setup, migration trial and testing limits (2026-11-10).
 - [Coordinator Committee-results contract](api/v4-coordinator-results.md) และ [local verification](operations/coordinator-results-verification.md): Dashboard อ่านผลที่ยืนยันแล้ว แยกจากการตัดสิน/ประกาศผล (2026-11-10).
+- [V4 real-user testing evidence](evidence/v4-real-user-testing.md): PII-stripped V4 TC1/TC2 (Coordinator/Committee) and V2 peer testing findings linked to PR fixes and limits (2026-12-02).
