@@ -43,6 +43,22 @@ test('submitted historical form keeps its original attempt-based view instead of
  const {root}=await editor('application-submitted');root.querySelector('[aria-controls="application-academic"]').click();
  expect(root.querySelector('#application-selected_courses')).not.toBeNull();expect(root.textContent).toContain('ระบุทุกครั้งที่เคยเรียน');expect(root.textContent).not.toContain('กรอกเฉพาะเกรดสูงสุด');
 });
+test('published result on the retained application is reloaded after the student confirms',async()=>{
+ const client=createApplicationPreview({scenario:'application-submitted'}),app=await client.get(ID);
+ const application={...app,preview:false,delivery_receipt:{status:'QUEUED_FOR_COORDINATOR',application_id:app.id,cycle_id:app.cycle_id,
+   application_version:app.version,submission_id:app.submission?.id,department:'CS',program:'regular',submitted_at:'2026-12-02T09:00:00Z'}};
+ let confirmation_status='PENDING_CONFIRMATION';
+ const workflowClient={request:jest.fn(async(path,options)=>{
+   if(options.method==='POST')confirmation_status='CONFIRMED';
+   return {has_result:true,application_id:app.id,outcome:'SELECTED',confirmation_status,version:1,confirmation_window:{is_open:true,closes_at:'2026-12-03T09:00:00Z'}};
+ })};
+ window.confirm.mockReturnValue(true);
+ const root=renderApplicationEditor({client,workflowClient,application,signal:controller.signal});document.body.append(root);
+ button(root,'โหลดผลล่าสุด').click();await flush();
+ button(root,'ยืนยันสิทธิ์').click();await flush();
+ expect(workflowClient.request).toHaveBeenCalledWith(`/api/v4/cycles/${app.cycle_id}/confirm`,expect.objectContaining({method:'POST',body:expect.objectContaining({expected_version:1})}));
+ expect(root.textContent).toContain('ยืนยันสิทธิ์แล้ว');
+});
 test('old Draft acknowledgement booleans cannot preselect the stronger statement; an explicit check stores the criteria version',async()=>{
  const client=createApplicationPreview({scenario:'application-confirmed-regular'}),application=await client.get(ID);delete application.payload.academic_criteria_acknowledgement;
  const root=renderApplicationEditor({client,application,signal:controller.signal});document.body.append(root);root.querySelector('[aria-controls="application-interests"]').click();

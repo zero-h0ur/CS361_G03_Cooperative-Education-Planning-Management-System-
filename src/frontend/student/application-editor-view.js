@@ -3,6 +3,7 @@ import form from '../../shared/application-form.js';
 import {createWorkspaceIcon} from '../ui/workspace-presentation.js';
 import {renderStudentPageHeader,formatStudentDate} from './workspace-components.js';
 import {assertCommittedDelivery,hasCommittedDelivery} from './application-receipt.js';
+import {renderApplicationResult} from './application-result.js';
 import accessMessages from '../../shared/application-access.js';
 import faculty from '../../shared/faculty-criteria.js';
 const {READ_ONLY_MESSAGE,stageMessage}=accessMessages;
@@ -13,10 +14,11 @@ const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.classNa
 const button=(label,fn,secondary=true)=>{const b=node('button',`shell-button${secondary?' shell-button--secondary':''}`,label);b.type='button';b.addEventListener('click',fn);return b;};
 const gradeLabel=value=>GRADES.find(([points])=>Number(points)===Number(value))?.[1] || String(value);
 
-export function renderApplicationEditor({client,application,signal,onSessionExpired,onBack,setLeaveGuard}={}) {
+export function renderApplicationEditor({client,workflowClient,application,signal,onSessionExpired,onBack,setLeaveGuard}={}) {
   const root=node('div','application-editor student-editor');root.dataset.studentPage='true';let app=application,draft=copy(app.payload || {}),dirty=false,busy=false,result=null;
   let activeStep=app.status==='SUBMITTED'?5:0,message='',errors=[],confirming=false,hasError=false;
   const selectedFiles=new Map(),attempts=new Map();
+  let resultPanel;
   const maintenanceReadOnly=()=>app.access?.read_only===true;
   const readOnly=()=>maintenanceReadOnly() || app.access?.can_edit===false || !['DRAFT','NEEDS_REVISION'].includes(app.status) || app.availability?.can_edit===false || app.status==='NEEDS_REVISION' && app.availability?.can_edit!==true;
   const pendingAcademic=()=>app.official?.identity_source==='TU_ONBOARDING' && app.official?.registration?.study_source==='self_reported';
@@ -246,6 +248,10 @@ export function renderApplicationEditor({client,application,signal,onSessionExpi
   }
   function review(){
     const s=card('application-review','ตรวจทานก่อนส่งใบสมัคร','ตรวจข้อมูลและเอกสารให้ครบ การส่งใบสมัครไม่ใช่การได้รับคัดเลือกเข้าแผนสหกิจศึกษา');if(app.status==='SUBMITTED' && (app.form_version || 1)<2)s.append(node('p','application-notice','ใบสมัครนี้ใช้แบบฟอร์มฉบับเดิม ช่องใหม่และคำรับรองเพิ่มเติมจะไม่ถูกเติมย้อนหลัง'));
+    if(workflowClient && !app.preview && hasCommittedDelivery(app)){
+      resultPanel ??= renderApplicationResult(workflowClient,app,{signal,onSessionExpired});
+      s.append(resultPanel);
+    }
     reviewGroup(s,0,[['ชื่อทางการ',app.official.full_name],['รหัสนักศึกษา',app.official.student_number],['คำนำหน้า',display('name_prefix')],['ชื่อภาษาไทย',display('thai_full_name')],['ชื่อภาษาอังกฤษ',display('english_full_name')],['อีเมลมหาวิทยาลัย',app.official.institutional_email || draft.institutional_email],['อีเมลติดต่อ',draft.contact_email],['กลุ่มวิชาเอก',MAJORS.find(([code])=>code===draft.major_group)?.[1] || draft.major_group],['โทรศัพท์',draft.contact_phone],['ที่อยู่',draft.contact_address]]);
     const grades=(draft.course_attempts || []).map(r=>`${r.code} ${confirmedCriteria()?'เกรดสูงสุด':'ครั้งที่ '+r.attempt}: ${r.points===null?'ยังไม่ระบุ':gradeLabel(r.points)}`).join('\n'),studies=Object.entries(draft.additional_studies || {}).map(([code,status])=>`${code}: ${{ENROLLED:'กำลังศึกษา',STUDIED:'เคยศึกษา',NOT_STUDIED:'ยังไม่ได้ศึกษา'}[status] || status}`).join('\n');reviewGroup(s,1,[['หลักสูตร',current()],['GPAX ที่แจ้ง',draft.gpax],['ภาคการศึกษาตาม Transcript ที่แจ้ง',draft.gpax_reporting_term],['ค่าเฉลี่ยกลุ่มวิชาที่แจ้ง',draft.declared_group_gpa],['วิชาทางเลือก',draft.selected_courses?.alternative],['ผลการเรียนที่แจ้ง',grades],['รายวิชาเพิ่มเติม',studies]]);
     const positions=(draft.interested_position_codes || []).map(code=>code==='OTHER'?'อื่น ๆ: '+(draft.interested_position_other || 'ยังไม่ได้ระบุ'):POSITIONS.find(([key])=>key===code)?.[1] || code).join('\n');reviewGroup(s,2,[['ตำแหน่งที่สนใจ',positions],['ตำแหน่งจากฉบับร่างเดิม',(draft.interested_positions || []).join('\n')],['ทักษะและความถนัด',Object.hasOwn(draft,'skills_detail')?draft.skills_detail:(draft.skills || []).join('\n')],...declarations().map(([key,label])=>[label,acknowledged(key)?'รับรองแล้ว':readOnly()?'ไม่ได้รับรองในฉบับนี้':'ยังไม่ได้รับรอง'])]);

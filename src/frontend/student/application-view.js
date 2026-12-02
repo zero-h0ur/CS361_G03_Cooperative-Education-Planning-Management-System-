@@ -10,7 +10,7 @@ export function button(text,action,secondary=false) {
   const b=node('button',`shell-button${secondary?' shell-button--secondary':''}`,text);
   b.type='button';b.addEventListener('click',action);return b;
 }
-export function renderApplicationWorkspace({client,applicationId,signal,onNavigate,onSessionExpired,setLeaveGuard}={}) {
+export function renderApplicationWorkspace({client,workflowClient,applicationId,signal,onNavigate,onSessionExpired,setLeaveGuard}={}) {
   const root=node('div','application-workspace student-applications');root.dataset.studentPage='true';
   let busy=false,createAttempt;
   const pageHeader=()=>renderStudentPageHeader({title:'ใบสมัครทั้งหมด',description:'กรอกต่อใบสมัครเดิม หรือเปิดดูใบสมัครที่ส่งแล้ว'});
@@ -73,7 +73,7 @@ export function renderApplicationWorkspace({client,applicationId,signal,onNaviga
     try {
       if(applicationId) {
         const app=await client.get(applicationId,{signal});if(signal?.aborted)return;
-        root.replaceChildren(renderApplicationEditor({client,application:app,signal,onSessionExpired,setLeaveGuard,
+        root.replaceChildren(renderApplicationEditor({client,workflowClient,application:app,signal,onSessionExpired,setLeaveGuard,
           onBack:()=>onNavigate?.('#/student/application')}));return;
       }
       const [optionResult,listResult]=await Promise.allSettled([client.options({signal}),client.list({signal})]);

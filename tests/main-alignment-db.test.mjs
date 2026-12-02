@@ -24,7 +24,7 @@ test('main alignment: migration upgrade, runtime ACL, schedule consistency and o
         let retained,oldCycle;
         if(mode!=='fresh'){
           await pool.query('CREATE TABLE schema_migrations(version text PRIMARY KEY,checksum text NOT NULL)');
-          for(const row of rows.filter(x=>mode==='upgrade'?x.name<'014_':!x.name.startsWith('014_'))){
+          for(const row of rows.filter(x=>mode==='upgrade'?x.name<'014_':x.name<'025_' && !x.name.startsWith('014_'))){
             await pool.query(row.sql);await pool.query('INSERT INTO schema_migrations VALUES($1,$2)',[row.name,row.checksum]);
           }
           retained=id();await pool.query("INSERT INTO users(id,role) VALUES($1,'COORDINATOR')",[retained]);

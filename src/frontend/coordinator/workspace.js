@@ -111,12 +111,47 @@ export function renderCoordinatorWorkspace({client,applicationClient,page='revie
       body.append(note(meeting.result?.status==='INCOMPLETE'?'ข้อมูลผลที่บันทึกไว้ไม่ตรงกับรายชื่อ กรุณาตรวจสอบก่อนใช้ผล':state?.finalized?`กรรมการยืนยันรายชื่อแล้ว ${state.selected?.length || 0} คน · ยังไม่ใช่การประกาศผล`:'ยังไม่มีการยืนยันรายชื่อคัดเลือก'),note('หน้านี้อ่านอย่างเดียว Coordinator ไม่แก้ผลคัดเลือกหรือข้อเสนอจำนวนรับ'));
     }if(!meetings.length)body.append(note('ยังไม่มีข้อมูลมติในขอบเขตที่ได้รับมอบหมาย'));dialog(root,'มติและจำนวนรับ',body,{signal});}
     function rowsForMeeting(p){const dl=el('dl','coord-meeting-counts');const items=p.total!==undefined?[['จำนวนรับนักศึกษาที่เสนอ',p.total],['เหตุผลที่เสนอ',p.reason]]:[['จำนวนรับภาคปกติ',p.normal],['จำนวนรับภาคพิเศษ',p.special],['เหตุผลที่เสนอ',p.reason]];for(const [label,value] of items){const item=el('div');item.append(el('dt','',label),el('dd','',text(value)));dl.append(item);}return dl;}
+    async function openPublication(){
+      const id=cycleId,endpoint=`/api/v4/cycles/${id}`;
+      const body=el('div'),notice=el('p','coord-feedback');
+      let saving=false;
+      const modal=dialog(root,'ประกาศผลให้นักศึกษา',body,{signal,canClose:()=>!saving});
+      body.append(notice);feedback(notice,'กำลังโหลดกำหนดการ…');
+      try {
+        const data=await client.request(`${endpoint}/schedule`,{signal});
+        if(stopped() || !modal.open)return;
+        if(data.announced_at){feedback(notice,`ประกาศผลแล้วเมื่อ ${date(data.announced_at,true)}`);return;}
+        if(!data.publication_ready){feedback(notice,'ระบบยังไม่พร้อมประกาศผล กรุณาตรวจการตั้งค่ารอบกับผู้ดูแลระบบ',true);return;}
+        if(data.application_window?.is_open){feedback(notice,'ปิดรับสมัครจากหน้ากำหนดการก่อนประกาศผล',true);return;}
+        feedback(notice,'กำหนดช่วงยืนยันสิทธิ์เป็นเวลาประเทศไทย แล้วตรวจทานก่อนประกาศ');
+        const opens=el('input'),closes=el('input');
+        opens.type=closes.type='datetime-local';opens.required=closes.required=true;
+        opens.value=bangkokInput(data.confirmation_window?.opens_at);
+        closes.value=bangkokInput(data.confirmation_window?.closes_at);
+        const publish=button('ยืนยันประกาศผล',async()=>{
+          if(saving || !opens.reportValidity() || !closes.reportValidity())return;
+          if(opens.value>=closes.value){feedback(notice,'เวลาหมดเขตต้องอยู่หลังเวลาเริ่มยืนยันสิทธิ์',true);return;}
+          saving=true;publish.disabled=true;opens.disabled=closes.disabled=true;
+          feedback(notice,'กำลังประกาศผล…');
+          try {
+            const values={expected_version:data.version,confirmation_opens_at:`${opens.value}:00+07:00`,confirmation_closes_at:`${closes.value}:00+07:00`};
+            await client.request(`${endpoint}/announce`,{method:'POST',body:attempt(`announce:${id}`,values),signal});
+            if(stopped())return;
+            feedback(status,'ประกาศผลให้นักศึกษาแล้ว');modal.close();await refresh();
+          }catch(error){if(!stopped())feedback(notice,error.message || 'ประกาศผลไม่สำเร็จ กรุณาลองอีกครั้ง',true);}
+          finally{saving=false;publish.disabled=false;opens.disabled=closes.disabled=false;}
+        },{primary:true});
+        body.append(field('เริ่มยืนยันสิทธิ์',opens),field('หมดเขตยืนยันสิทธิ์',closes),publish);
+      }catch(error){if(!stopped())feedback(notice,error.message || 'โหลดกำหนดการไม่สำเร็จ',true);}
+    }
     async function refresh(){const token=++queryToken;records.setAttribute('aria-busy','true');dashboardHost.setAttribute('aria-busy','true');
       try{const data=await request('/tracking?'+query());if(stopped()||token!==queryToken)return;
         dashboardHost.replaceChildren(renderResultsDashboard({dashboard:data.dashboard,meetings:data.meetings,onOpen:openResult,state:resultState}));
         forwardedTitle.textContent=`รายชื่อที่ส่งให้กรรมการ · ${data.total} รายการ`;intro.replaceChildren(el('h2','','ผลการพิจารณาจากกรรมการ'));const one=data.meetings?.length===1 && !data.meetings[0].scope_limited;
         intro.append(el('p','',one?'คณะกรรมการ 3 คน พิจารณาทั้งภาคปกติและภาคพิเศษ':'กรุณาตรวจการมอบหมายกรรมการของรอบนี้กับผู้ดูแลระบบ'));
-        actions.replaceChildren(button('ดูมติและจำนวนรับ',()=>meetingSummary(data.meetings || []),{primary:true,icon:'file'}),button('โหลดผลล่าสุด',refresh,{icon:'refresh'}),badge('PENDING',data.meetings?.some(m=>m.scope_limited)?'ตรวจสอบขอบเขตการมอบหมาย':data.meetings?.some(m=>m.result?.status==='INCOMPLETE')?'ตรวจสอบข้อมูลผลคัดเลือก':data.meetings?.length && data.meetings.every(m=>m.state?.finalized)?'ยืนยันรายชื่อแล้ว · รอประกาศผล':'รอมติที่ประชุม'));
+        const confirmed=Boolean(data.dashboard?.panels && data.dashboard.confirmed_panels===data.dashboard.panels);
+        actions.replaceChildren(button('ดูมติและจำนวนรับ',()=>meetingSummary(data.meetings || []),{primary:true,icon:'file'}),button('โหลดผลล่าสุด',refresh,{icon:'refresh'}),badge('PENDING',data.announced_at?'ประกาศผลแล้ว':data.meetings?.some(m=>m.scope_limited)?'ตรวจสอบขอบเขตการมอบหมาย':data.meetings?.some(m=>m.result?.status==='INCOMPLETE')?'ตรวจสอบข้อมูลผลคัดเลือก':confirmed?'ยืนยันรายชื่อแล้ว · รอประกาศผล':'รอมติที่ประชุม'));
+        if(confirmed && !data.announced_at)actions.append(button('ประกาศผลให้นักศึกษา',openPublication));
         records.replaceChildren();if(!data.applications.length){records.append(note('ยังไม่มีใบสมัครที่ส่งให้กรรมการตามตัวกรองนี้'));return;}
         const t=table(['ลำดับรายการ','นักศึกษา','ประเภทหลักสูตร','เฉลี่ยวิชาหลัก','GPAX','ดำเนินการ'],'รายชื่อที่ส่งให้กรรมการ เรียงตามตัวกรอง ไม่ใช่ผลคัดเลือก');
         data.applications.forEach((app,index)=>{const row=el('tr'),person=el('td');person.append(el('strong','',text(app.full_name)),el('small','coord-muted',text(app.student_number)));const action=el('td');
