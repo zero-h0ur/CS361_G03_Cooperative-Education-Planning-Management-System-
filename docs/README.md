@@ -80,3 +80,5 @@
 
 - [Coordinator review-window verification](operations/review-window-verification.md): local independent date setup, migration trial and testing limits (2026-11-10).
 - [Coordinator Committee-results contract](api/v4-coordinator-results.md) และ [local verification](operations/coordinator-results-verification.md): Dashboard อ่านผลที่ยืนยันแล้ว แยกจากการตัดสิน/ประกาศผล (2026-11-10).
+- [V4 availability & recovery readiness (#146)](operations/v4-availability-recovery-readiness.md): จุดล้มเหลว, ช่องทางตรวจปัญหา, rollback/snapshot และข้อจำกัดที่ทีมยอมรับ (2026-12-02).
+- [V4 release verification & handover (#147)](operations/v4-release-handover.md): ความสอดคล้องโค้ด/Deploy, ผลตรวจ local, คู่มือ Test Access และรายการงานค้าง (2026-12-02).
