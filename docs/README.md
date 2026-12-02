@@ -52,6 +52,7 @@
 - [Load-test DB preparation](operations/loadtest-rds-preparation.md) และ [local verification](operations/loadtest-preparation-verification.md): งานฐานจำลองของรณกฤต, input/handoff, monitoring และ CI; แยกผล local ออกจาก B1/B2a/B2b ตามวันที่ ไม่ใช่การอนุมัติ cloud/load test รอบใหม่
 - [Local release candidate](operations/v4-local-release-candidate.md): การแพ็กและ release gate ไม่ใช่คำสั่ง Deploy อัตโนมัติ
 - [Load-test B1 infrastructure](operations/loadtest-b1-infrastructure.md): snapshot ฐานว่างแยกที่ได้รับอนุมัติ ไม่ใช่ schema/API/auth readiness หรือการอนุมัติยิงโหลด
+- [V4 recovery and Learner Lab retirement](operations/v4-recovery-and-retirement.md): หลักฐานซ้อมกู้คืนในเครื่อง ขอบเขตการตรวจ AWS และรายการค้างของ #146/#148
 - [Load-test B2a bootstrap](operations/loadtest-b2a-bootstrap.md): ขอบเขต schema/runtime แบบ test-only, endpoint backup/additive changes และผล trial/cleanup; ยังไม่ใช่ข้อมูล/API/Load Test acceptance
 - [Load-test B2b data](operations/loadtest-b2b-data.md): นำเข้าบริษัท/ตำแหน่งสมมติ ผูกบัญชีทดสอบกับ DRAFT ในรอบ OPEN และตรวจ PATCH แบบ rollback; แยกผลข้อมูลออกจาก API/JWT/load และรายงาน cleanup ชั่วคราว
 

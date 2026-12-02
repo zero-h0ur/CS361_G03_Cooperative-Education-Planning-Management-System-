@@ -100,8 +100,19 @@ class CoordinatorWorkspaceService {
   async detail(actor,id) {
     v.uuid(id,'application_id');const db=this.db();const row=(await this.rows(db,actor)).find(r=>r.id===id);
     if(!row)throw new NotFoundError('ไม่พบใบสมัครที่คุณมีสิทธิ์ตรวจ');
-    const history=(await db.query('SELECT id,application_version,submitted_at,checksum FROM phase1_submissions WHERE application_id=$1 ORDER BY application_version DESC',[id])).rows;
-    const reviews=(await db.query("SELECT action,result,created_at FROM coordinator_operations WHERE resource_id=$1 AND action IN ('return','forward') ORDER BY created_at",[id])).rows;
+    const [history,reviews,published]=await Promise.all([
+      db.query('SELECT id,application_version,submitted_at,submitted_by,checksum FROM phase1_submissions WHERE application_id=$1 ORDER BY application_version DESC',[id]),
+      db.query("SELECT action,actor_id,result,created_at FROM coordinator_operations WHERE resource_id=$1 AND action IN ('return','forward') ORDER BY created_at",[id]),
+      db.query(`SELECT result.id,result.outcome,result.confirmation_status,result.decided_at,result.decided_by,
+        result.announced_at,win.announced_by,
+        (SELECT COALESCE(jsonb_agg(jsonb_build_object('event_type',event_type,'actor_role',actor_role,
+          'actor_id',actor_id,'created_at',created_at) ORDER BY created_at,id),'[]'::jsonb)
+         FROM phase1_schedule_events WHERE cycle_id=result.cycle_id AND student_id=result.student_id
+           AND payload->>'selection_result_id'=result.id::text) AS responses
+        FROM phase1_selection_results result JOIN phase1_cycle_windows win ON win.cycle_id=result.cycle_id
+        WHERE result.application_id=$1 AND result.cycle_id=$2 AND result.student_id=$3 AND result.announced_at=win.announced_at`,
+      [id,row.cycle_id,row.student_id])
+    ]);
     const record=this.present(row,true);
     if(row.snapshot?.assessment?.review_required){
       const state=await academicReview.gate(db,{id:row.submission_id,snapshot:row.snapshot,checksum:row.checksum},row.cycle_id,{allowSynthetic:this.allowSynthetic});
@@ -109,7 +120,8 @@ class CoordinatorWorkspaceService {
       record.academic_review=state;record.can_confirm_academics=record.can_review && state.schema_ready && state.preview.can_confirm;
       record.can_forward=record.can_review && state.confirmed && state.record?.actor_id===actor.userId;
     }else record.can_forward=record.can_review;
-    return {...record,access:intake.access(actor,row.cycle_id),submission_history:history,review_history:reviews};
+    return {...record,access:intake.access(actor,row.cycle_id),submission_history:history.rows,review_history:reviews.rows,
+      result_history:published.rows[0] || null};
   }
   async command(actor,id,body,action,work) {
     if(!reviewStage() || process.env.COED_API_MAINTENANCE && process.env.COED_API_MAINTENANCE!=='off' && !['academic-review','return','forward','review-schedule'].includes(action))throw new ServiceUnavailableError('ยังไม่เปิดการทำรายการพิจารณา','COED_MAINTENANCE');
@@ -239,8 +251,10 @@ class CoordinatorWorkspaceService {
         meetings.push({cohort_id:same[0].id,cycle_id:c.cycle_id,cycle_name:c.cycle_name,department:c.department,members:[c.committee_one,c.committee_two,c.committee_three],
           version:saved?.version || 0,state:saved?.state || null,scope_limited:scopeLimited,result:results.result(saved?.state,roster,{scopeLimited})});
       }
+      const window=filters.cycle_id && meetings.length && meetings.every(m=>!m.scope_limited)
+        ? (await db.query('SELECT announced_at FROM phase1_cycle_windows WHERE cycle_id=$1',[filters.cycle_id])).rows[0] : null;
       await db.query('COMMIT');
-      return {applications,...page,meetings,dashboard:results.summary(meetings)};
+      return {applications,...page,meetings,dashboard:results.summary(meetings),announced_at:window?.announced_at || null};
     }catch(error){await db.query('ROLLBACK').catch(()=>{});throw error;}finally{db.release();}
   }
   async scheduleScope(db,actor,cycleId,lock=false) {

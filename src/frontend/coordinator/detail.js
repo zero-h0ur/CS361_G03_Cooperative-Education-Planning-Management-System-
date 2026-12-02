@@ -6,6 +6,7 @@ const {GROUPS,EXTRAS,GRADES,POSITIONS}=form;
 export const TABS=[['summary','สรุปใบสมัคร'],['grades','ผลการเรียน'],['documents','เอกสารแนบ'],['skills','งานและทักษะ'],['declarations','คุณสมบัติ 7 ข้อ']];
 const documentKinds=[['resume','Resume / CV'],['transcript','Transcript'],['photo','รูปถ่ายนักศึกษา'],['conduct','ใบรับรองความประพฤติ']];
 const grade=value=>value===null || value===undefined || value===''?'—':GRADES.find(([p])=>Number(p)===Number(value))?.[1] || text(value);
+const responseLabels={CONFIRMATION_SUBMITTED:'นักศึกษายืนยันสิทธิ์',CONFIRMATION_WAIVED:'นักศึกษาสละสิทธิ์',CONFIRMATION_AUTO_WAIVED:'ระบบบันทึกว่าหมดเขตยืนยันสิทธิ์'};
 
 export function summaryPanel(record) {
   const {official:o={},payload:p={}}=record,root=el('div','coord-summary');
@@ -15,7 +16,16 @@ export function summaryPanel(record) {
     ['สาขาวิชา',o.department],['หลักสูตร / กลุ่มวิชาเอก',[record.curriculum?'หลักสูตร '+record.curriculum:null,p.major_group].filter(Boolean).join(' / ')],['ปีที่เข้าศึกษา',o.entry_year]]));
   const contact=el('div');contact.append(rows('ข้อมูลการติดต่อ',[
     ['อีเมลมหาวิทยาลัย',o.institutional_email || p.institutional_email],['อีเมลที่ติดต่อได้',p.contact_email],['เบอร์โทรศัพท์',p.contact_phone],['ที่อยู่ที่ติดต่อได้',p.contact_address]]),
-    rows('ผู้ปกครอง / ผู้ติดต่อฉุกเฉิน',[['ชื่อผู้ติดต่อ',p.guardian_name],['ความสัมพันธ์',p.guardian_relationship],['เบอร์โทรศัพท์',p.guardian_phone],['ที่อยู่ผู้ปกครอง',p.guardian_address]]));root.append(contact);return root;
+    rows('ผู้ปกครอง / ผู้ติดต่อฉุกเฉิน',[['ชื่อผู้ติดต่อ',p.guardian_name],['ความสัมพันธ์',p.guardian_relationship],['เบอร์โทรศัพท์',p.guardian_phone],['ที่อยู่ผู้ปกครอง',p.guardian_address]]));root.append(contact);
+  if(record.result_history){
+    const result=record.result_history;
+    root.append(rows('ประวัติผลคัดเลือกของใบสมัคร',[
+      ['ผลที่ประกาศ',result.outcome==='SELECTED'?'ได้รับคัดเลือก':'ไม่ได้รับคัดเลือก'],
+      ['กรรมการยืนยันผล',date(result.decided_at,true)],['ผู้ประสานงานประกาศผล',date(result.announced_at,true)],
+      ...result.responses.map(event=>[responseLabels[event.event_type],date(event.created_at,true)])
+    ]));
+  }
+  return root;
 }
 export function gradesPanel(record,{all=false,onAll}={}) {
   const {payload:p={}}=record,root=el('div'),heading=el('div','coord-section-heading');

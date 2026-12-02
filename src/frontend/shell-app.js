@@ -870,7 +870,7 @@ export function createShellApp({
     }
 
     if(role==='STUDENT' && (route.hash==='#/student/application' || route.params?.applicationId) && applicationClient) {
-      return renderApplicationWorkspace({client:applicationClient,applicationId:route.params?.applicationId,signal,
+      return renderApplicationWorkspace({client:applicationClient,workflowClient,applicationId:route.params?.applicationId,signal,
         onNavigate:navigateToAllowlistedRoute,onSessionExpired:handleSessionExpired,setLeaveGuard:guard=>{routeLeaveGuard=guard;}});
     }
     if(role==='COMMITTEE' && workflowClient) return renderCommitteeWorkspace({client:workflowClient,signal,onSessionExpired:handleSessionExpired,onAccessDenied:message=>renderForbidden(message)});

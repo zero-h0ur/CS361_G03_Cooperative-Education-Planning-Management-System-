@@ -64,8 +64,8 @@ GRANT UPDATE(opens_at,closes_at,confirmation_opens_at,confirmation_closes_at,ann
   near_deadline_hours,updated_at,updated_by,version) ON public.phase1_cycle_windows TO coed_app;
 REVOKE ALL PRIVILEGES ON public.phase1_selection_results, public.phase1_schedule_events, public.phase1_notifications FROM coed_app;
 GRANT SELECT ON public.phase1_selection_results, public.phase1_schedule_events, public.phase1_notifications TO coed_app;
--- Results are provisioned by a separately approved decision command/operator,
--- never by the web runtime. Runtime may announce and update response state only.
+-- The runtime can announce and update the response state. Migration 025 derives
+-- result rows from retained Committee decisions using a table-owner trigger.
 GRANT UPDATE(confirmation_status,announced_at,responded_at,auto_waived_at,team_joined_at,response_notes,version,updated_at)
   ON public.phase1_selection_results TO coed_app;
 GRANT INSERT ON public.phase1_schedule_events, public.phase1_notifications TO coed_app;

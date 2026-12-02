@@ -13,4 +13,14 @@ async function effective(db,cycleId,legacy){
   const intake=evaluateIntake(control,control?.server_time?.toISOString?.() || control?.server_time);
   return {...legacy,opens_at:intake.opens_at,closes_at:intake.closes_at,is_open:intake.is_open,intake};
 }
-module.exports={ready,read,effective};
+async function closedPeriod(db,cycleId,intake){
+  if(intake.reason==='EXPIRED')return {opens_at:intake.opens_at,closes_at:intake.closes_at};
+  if(intake.reason!=='CLOSED')return null;
+  const {rows}=await db.query(`SELECT (previous_state->>'opens_at')::timestamptz AS opens_at,
+    LEAST((previous_state->>'closes_at')::timestamptz,(next_state->>'updated_at')::timestamptz) AS closes_at
+    FROM phase1_intake_control_events WHERE cycle_id=$1 AND next_state->>'mode'='CLOSED'
+      AND previous_state->>'mode' IN ('MANUAL_OPEN','SCHEDULED') ORDER BY id DESC LIMIT 1`,[cycleId]);
+  const period=rows[0];
+  return period?.opens_at && period.closes_at && period.opens_at<period.closes_at ? period : null;
+}
+module.exports={ready,read,effective,closedPeriod};
