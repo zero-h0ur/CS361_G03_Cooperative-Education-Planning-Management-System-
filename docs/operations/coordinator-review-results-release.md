@@ -106,3 +106,19 @@ Version14 is the same-code browse-only recovery option if mutations need to be c
 The actual prior API13 artifact has SHA-256 `01e45d0d878dacdfe6773729874d1d00c2a70938b2bcc8628acc8706ff1b5bce`; the retained actual frontend37 artifact has SHA-256 `9d887edf0957bf357abc22a16281a6d058bfbf8a8ab7dc96638c7a866e312e7e`. These are historical artifact identities, not instructions to roll back now.
 
 Private manifests/configuration, signed upload URLs and operator checkpoints remain ignored/local-only under the release-candidate workspace. The one-off staging/recovery tools are not a tracked reusable deployment interface and are not guaranteed to exist in a teammate's clone. This sanitized report records the source, artifact and AWS target bindings without exposing credentials, private UUID bindings or Student records. Use [current deployment](current-deployment.md) for the current snapshot and [intake verification](student-intake-verification.md) for earlier dated evidence.
+
+## ทดสอบจนถึงการตอบรับสิทธิ์ หลัง release ที่มี migration 025
+
+ผลตรวจในเครื่องวันที่ 2 ธ.ค. 2569 (Node 22 และ PostgreSQL 16 ชั่วคราว) ผ่านชุดกำหนดการ/ฐานข้อมูล 31 checks และชุด API/DOM 103 checks รวมรอบที่ใช้การควบคุมรับสมัครโดยไม่มีปฏิทินเดิม การยืนยันตรงเวลา cutoff และประวัติของใบสมัครเดียวกัน การตรวจนี้ใช้ข้อมูลจำลอง จึงยังต้องตรวจด้วยบัญชี TU/Cognito จริงหลัง Deploy
+
+เก็บผลชุดนี้สำหรับ #147 จากรอบทดสอบแยกที่ได้รับอนุมัติและยังไม่มีมติที่บันทึกไว้ จดรุ่น Lambda, งาน Deploy ของ Amplify, สถานะ migration และผลจริงของแต่ละขั้น ใช้บัญชีที่ได้รับมอบหมายและไฟล์ทดสอบที่เปิดให้อาจารย์ตรวจได้ โดยปิดบังข้อมูลส่วนตัวและ URL สำหรับเปิดไฟล์
+
+| ขั้น | ทำในรอบเดียวกัน | หลักฐานที่ควรเก็บ |
+| --- | --- | --- |
+| 1 | ใช้ขั้นตอนทดสอบผ่านหน้าเว็บด้านบนตั้งแต่ Student ส่งจน Coordinator ตรวจและส่งต่อ รวมกรณีส่งกลับและยื่นใหม่ | สถานะและฉบับที่ส่งต่อ ตรงกับใบสมัครและไฟล์ที่ส่งบนเซิร์ฟเวอร์ |
+| 2 | Committee เสนอจำนวนรับ กรรมการที่เหลือลงมติ และยืนยันรายชื่อ ให้มีผู้ผ่านและผู้ไม่ผ่าน จากนั้นให้ Coordinator เปิดผลที่กรรมการยืนยัน | จำนวนและรายชื่อตรงกัน Student ยังรอประกาศ |
+| 3 | Coordinator ปิดรับสมัคร เปิด **ติดตามการพิจารณา** กด **ประกาศผลให้นักศึกษา** ตั้งเวลาเริ่มและหมดเขตยืนยันสิทธิ์ จากนั้นยืนยันประกาศ | เวลาประกาศและช่วงยืนยันสิทธิ์ หน้าติดตามขึ้นว่าประกาศผลแล้ว |
+| 4 | Student เปิดใบสมัครที่ส่ง กด **โหลดผลล่าสุด** ผู้ผ่านลองยืนยันหรือสละสิทธิ์ ผู้ไม่ผ่านดูผลของตนเอง | สถานะของแต่ละบัญชีและผลหลังโหลดซ้ำ ผู้ไม่ผ่านไม่มีปุ่มตอบรับ |
+| 5 | ใช้ผู้ผ่านอีกบัญชีปล่อยให้พ้นเวลายืนยันสิทธิ์ แล้วเปิดผลซ้ำ ตรวจประวัติในรายละเอียดใบสมัครฝั่ง Coordinator | แสดงสถานะหมดเขตและมีเหตุการณ์เดียว ประวัติตรงกับรอบ ใบสมัคร และสถานะที่เห็น |
+
+สำหรับทดสอบทั้งยืนยัน สละ และหมดเขตในรอบเดียว ให้มีผู้ผ่านอย่างน้อยสามบัญชีและผู้ไม่ผ่านหนึ่งบัญชี ถ้ามีบัญชีน้อยกว่านี้ ให้บันทึกผลแต่ละกรณีจากรอบทดสอบที่ได้รับอนุมัติและระบุรอบในหลักฐาน
