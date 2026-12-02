@@ -8,6 +8,10 @@ import { validTestSubject } from './identity-input.mjs';
 
 export const CONTRACT = 'coed-loadtest-db-v1';
 export const LOCAL_DATABASE = 'coed_loadtest_test';
+// Module 10 artifacts were bound to the independently reviewed 024 schema.
+export function readModule10Migrations() {
+  return readReviewedMigrations().filter(({ name }) => name <= '024_coordinator_review_window.sql');
+}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SOURCE_FILES = [
   'src/api/routes/directory-routes.js', 'src/db/repositories/directory-repository.js',
@@ -76,7 +80,7 @@ export function validateInputs(manifest, dataset) {
 }
 export function buildPlan(manifest, dataset) {
   const input = validateInputs(manifest, dataset);
-  const migrations = readReviewedMigrations();
+  const migrations = readModule10Migrations();
   const source = Object.fromEntries(SOURCE_FILES.map(path => [path, hash(readFileSync(new URL(path, root)))]));
   const migrationsDigest = hash(migrations.map(({ name, checksum }) => ({ name, checksum })));
   const sourceDigest = hash(source);
@@ -116,7 +120,7 @@ async function assertEmpty(client) {
 async function bootstrap(client, input, plan) {
   await client.query(`CREATE TABLE public.schema_migrations
     (version text PRIMARY KEY,checksum text NOT NULL CHECK(checksum ~ '^[0-9a-f]{64}$'),applied_at timestamptz NOT NULL DEFAULT now())`);
-  for (const migration of readReviewedMigrations()) {
+  for (const migration of readModule10Migrations()) {
     await client.query(migration.sql);
     await client.query('INSERT INTO public.schema_migrations(version,checksum) VALUES($1,$2)', [migration.name, migration.checksum]);
   }

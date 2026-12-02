@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { X509Certificate } from 'node:crypto';
 import { build } from 'esbuild';
 import { LambdaClient, CreateFunctionCommand, InvokeCommand } from '@aws-sdk/client-lambda';
-import { readReviewedMigrations } from '../operations/reviewed-migrations.mjs';
+import { readModule10Migrations } from './database.mjs';
 import { createZip, listZipEntries } from '../operations/zip-archive.mjs';
 import { equal, preserve, appendPolicy, removeOwned, sgRulesPreserved, stripSecretPermissions } from './b2-operator.mjs';
 import { T, hash, validateBindings, id } from './b2b-import.mjs';
@@ -100,7 +100,7 @@ export async function execute() {
   const ca=readFileSync(resolve(process.env.COED_RDS_CA_FILE || ''),'utf8');
   const certs=ca.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
   if(!certs?.length || ca.replace(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g,'').trim() || certs.some(c=>!new X509Certificate(c).ca))reject('B2B_CA_REJECTED');
-  const payload={history:readReviewedMigrations().map(({name,checksum})=>({version:name,checksum})),dataset:generateSyntheticDataset()};
+  const payload={history:readModule10Migrations().map(({name,checksum})=>({version:name,checksum})),dataset:generateSyntheticDataset()};
   mkdirSync(privateRoot,{recursive:true});const dir=mkdtempSync(join(privateRoot,'b2b-'));
   const roleArn=`arn:aws:iam::${T.account}:role/${T.role}`;
   const statement={Sid:'CoedLoadtestB2bOwner20261118',Effect:'Allow',Principal:'*',Action:'secretsmanager:GetSecretValue',

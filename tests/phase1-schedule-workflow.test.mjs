@@ -23,6 +23,7 @@ function mockDb(initialData = {}) {
 
   const client = {
     query: async (sql, params = []) => {
+      if (sql.includes('FROM pg_trigger')) return { rows: [{ ready: true }] };
       // Advisory locks and transactions
       if (
         sql === 'BEGIN' ||

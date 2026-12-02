@@ -7,7 +7,7 @@ import { randomBytes, X509Certificate } from 'node:crypto';
 import { build } from 'esbuild';
 import { SecretsManagerClient, CreateSecretCommand } from '@aws-sdk/client-secrets-manager';
 import { LambdaClient, InvokeCommand, CreateFunctionCommand } from '@aws-sdk/client-lambda';
-import { readReviewedMigrations } from '../operations/reviewed-migrations.mjs';
+import { readModule10Migrations } from './database.mjs';
 import { createZip, listZipEntries } from '../operations/zip-archive.mjs';
 import { TARGET as T, digest, reject } from './b2-bootstrap.mjs';
 
@@ -116,7 +116,7 @@ async function execute() {
   const certs = ca.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
   if (!certs?.length || ca.replace(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g, '').trim() ||
       certs.some(c => !new X509Certificate(c).ca)) reject('B2_CA_REJECTED');
-  const payload = { migrations: readReviewedMigrations().map(({ name, checksum, sql }) => ({ name, checksum, sql })),
+  const payload = { migrations: readModule10Migrations().map(({ name, checksum, sql }) => ({ name, checksum, sql })),
     grants: readFileSync(join(root,'scripts/loadtest/runtime-grants.sql'),'utf8') };
   const before = await productionProbe();
   mkdirSync(join(root,'tmp/loadtest'),{ recursive: true });
