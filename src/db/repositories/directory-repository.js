@@ -8,6 +8,10 @@ const POSITION_FIELDS = 'p.id, p.company_id, p.title, p.announcement_ref, p.quot
 const CATALOG = `c.visibility = 'public' AND (c.catalog_key IS NOT NULL OR NOT EXISTS
   (SELECT 1 FROM companies catalog WHERE catalog.catalog_key IS NOT NULL AND catalog.visibility = 'public'))`;
 
+function searchPattern(value) {
+  return value ? '%' + value.replace(/[\\%_]/g, '\\$&') + '%' : '';
+}
+
 function parseDirectoryQuery(params, authenticated) {
   const allowed = new Set(['q', 'location', 'page', 'pageSize']);
   if (authenticated) ['role', 'duration', 'recruitingOnly'].forEach(key => allowed.add(key));
@@ -61,14 +65,45 @@ class DirectoryRepository {
     return { ...company, details_available: authenticated };
   }
 
+  async listPublic(query) {
+    // Share the catalogue scan and matching predicate across pagination and facets.
+    // Fetch wider company fields by ID only for the requested page.
+    const { rows } = await this.pool.query(`
+      WITH catalogue AS MATERIALIZED (
+        SELECT c.id, c.name, c.location,
+          ($1 = '' OR c.name ILIKE $1 OR c.directory_code ILIKE $1 OR c.address ILIKE $1)
+          AND ($2 = '' OR c.location = $2) AS matches
+        FROM companies c
+        WHERE ${CATALOG}
+      ), summary AS (
+        SELECT count(*) FILTER (WHERE matches)::integer AS total,
+          ARRAY(SELECT DISTINCT location FROM catalogue WHERE location IS NOT NULL ORDER BY location) AS locations
+        FROM catalogue
+      ), page AS (
+        SELECT id FROM catalogue WHERE matches ORDER BY name, id LIMIT $3 OFFSET $4
+      )
+      SELECT ${COMPANY_FIELDS}, s.total, s.locations
+      FROM summary s
+      LEFT JOIN page p ON true
+      LEFT JOIN companies c ON c.id = p.id
+      ORDER BY c.name, c.id`, [
+      searchPattern(query.q), query.location, query.pageSize, (query.page - 1) * query.pageSize
+    ]);
+    const { total, locations } = rows[0];
+    const items = rows.flatMap(({ total: _total, locations: _locations, ...row }) =>
+      row.id === null ? [] : [{ ...row, details_available: false }]);
+    return { items, pagination: { page: query.page, pageSize: query.pageSize, total,
+      totalPages: Math.ceil(total / query.pageSize), details_available: false, filters: { locations } } };
+  }
+
   async list(query, authenticated = false) {
-    const values = [query.q ? '%' + query.q.replace(/[\\%_]/g, '\\$&') + '%' : '',
-      query.location, query.role ? '%' + query.role.replace(/[\\%_]/g, '\\$&') + '%' : '',
+    if (!authenticated) return this.listPublic(query);
+    const values = [searchPattern(query.q), query.location, searchPattern(query.role),
       query.duration, query.recruitingOnly];
     const visible = `p.company_id = c.id AND p.visibility = 'public'`;
     const conditions = `${CATALOG}
       AND ($1 = '' OR c.name ILIKE $1 OR c.directory_code ILIKE $1 OR c.address ILIKE $1
-        ${authenticated ? `OR EXISTS (SELECT 1 FROM positions p WHERE ${visible} AND p.title ILIKE $1)` : ''})
+        OR EXISTS (SELECT 1 FROM positions p WHERE ${visible} AND p.title ILIKE $1))
       AND ($2 = '' OR c.location = $2)
       AND ($3 = '' OR EXISTS (SELECT 1 FROM positions p WHERE ${visible} AND p.title ILIKE $3))
       AND ($4 = '' OR EXISTS (SELECT 1 FROM positions p WHERE ${visible} AND p.duration_text = $4))
@@ -77,8 +112,8 @@ class DirectoryRepository {
     const rows = await this.pool.query(`SELECT ${COMPANY_FIELDS} FROM companies c WHERE ${conditions}
       ORDER BY c.name, c.id LIMIT $6 OFFSET $7`,
       [...values, query.pageSize, (query.page - 1) * query.pageSize]);
-    const items = rows.rows.map(row => ({ ...row, details_available: authenticated }));
-    if (authenticated && items.length) {
+    const items = rows.rows.map(row => ({ ...row, details_available: true }));
+    if (items.length) {
       const positions = await this.pool.query(`SELECT ${POSITION_FIELDS} FROM positions p
         WHERE p.company_id = ANY($1::uuid[]) AND p.visibility = 'public'
         ORDER BY p.announcement_ref NULLS LAST, p.title, p.id`, [items.map(row => row.id)]);
@@ -87,15 +122,13 @@ class DirectoryRepository {
     const locations = await this.pool.query(`SELECT DISTINCT c.location FROM companies c
       WHERE ${CATALOG} AND c.location IS NOT NULL ORDER BY c.location`);
     const filters = { locations: locations.rows.map(row => row.location) };
-    if (authenticated) {
-      const result = await this.pool.query(`SELECT DISTINCT p.duration_text FROM positions p
-        JOIN companies c ON c.id = p.company_id WHERE ${CATALOG} AND p.visibility = 'public'
-        AND p.duration_text IS NOT NULL ORDER BY p.duration_text`);
-      filters.durations = result.rows.map(row => row.duration_text);
-    }
+    const result = await this.pool.query(`SELECT DISTINCT p.duration_text FROM positions p
+      JOIN companies c ON c.id = p.company_id WHERE ${CATALOG} AND p.visibility = 'public'
+      AND p.duration_text IS NOT NULL ORDER BY p.duration_text`);
+    filters.durations = result.rows.map(row => row.duration_text);
     const total = count.rows[0].total;
     return { items, pagination: { page: query.page, pageSize: query.pageSize, total,
-      totalPages: Math.ceil(total / query.pageSize), details_available: authenticated, filters } };
+      totalPages: Math.ceil(total / query.pageSize), details_available: true, filters } };
   }
 }
 module.exports = { DirectoryRepository, parseDirectoryQuery };
