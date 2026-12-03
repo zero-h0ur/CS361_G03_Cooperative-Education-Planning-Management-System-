@@ -10,7 +10,7 @@ const WINDOWS=[['ช่วงรับสมัคร','opens_at','เปิด�
 export function renderCoordinatorWorkspace({client,applicationClient,page='review',signal,onSessionExpired,onAccessDenied,setLeaveGuard}={}) {
   const root=el('div','coord-workspace');root.dataset.coordinatorPage='true';
   const content=el('div','coord-content'),status=el('p','coord-feedback');status.tabIndex=-1;status.setAttribute('role','status');
-  let cycleId='',cycles=[],pageNo=1,selectedId=null,activeTab='summary',detailToken=0,queryToken=0,busy=false,dirty=false,academicDirty=false,currentSchedule=null,scheduleAttempt=null;
+  let cycleId='',cycles=[],canCreateRound=false,pageNo=1,selectedId=null,activeTab='summary',detailToken=0,queryToken=0,busy=false,dirty=false,academicDirty=false,currentSchedule=null,scheduleAttempt=null;
   let filters={search:'',state:'',curriculum:'',program_type:'',sort:page==='tracking'?'core':'newest'},searchTimer,requestController;
   const attempts=new Map(),urls=new Set();
   let intakePanel;
@@ -21,10 +21,15 @@ export function renderCoordinatorWorkspace({client,applicationClient,page='revie
   const stopped=()=>signal?.aborted;
   function failure(error){if(stopped()||error.name==='AbortError')return;if(error.status===401||error.code==='SESSION_EXPIRED'){onSessionExpired?.();return;}
     if(error.status===403||error.code==='ACCESS_DENIED'){onAccessDenied?.('ไม่มีสิทธิ์ทำรายการในขอบเขตนี้');return;}feedback(status,error.message || 'โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่',true);}
-  function header(){const meta=el('div','student-page-header__meta'),picker=el('select','coord-cycle');picker.setAttribute('aria-label','รอบรับสมัคร');
+  function header(){const meta=el('div','student-page-header__meta'+(page==='schedule' && canCreateRound?' coord-cycle-bar':'')),picker=el('select','coord-cycle');picker.setAttribute('aria-label','รอบรับสมัคร');
     for(const cycle of cycles)picker.append(new Option(cycle.name,cycle.id));picker.value=cycleId;picker.disabled=!cycles.length || busy;
     picker.addEventListener('change',()=>{if(busy){picker.value=cycleId;feedback(status,'กรุณารอทำรายการปัจจุบันให้เสร็จก่อนเปลี่ยนรอบ');return;}if(hasChanges()&&!canLeave()){picker.value=cycleId;return;}cycleId=picker.value;try{window.sessionStorage?.setItem('coed:coordinator:cycleId',cycleId);}catch{}dirty=false;academicDirty=false;pageNo=1;selectedId=null;scheduleAttempt=null;attempts.clear();drawHeader();load();});
-    meta.append(picker);return renderStudentPageHeader({title:PAGE[page][0],description:PAGE[page][1],meta});}
+    meta.append(picker);
+    if(page==='schedule' && canCreateRound){
+      const addBtn=button('+ เพิ่มรอบรับสมัครใหม่',()=>{if(busy)return;if(hasChanges()&&!canLeave())return;openCreateRoundModal();},{primary:true});
+      addBtn.classList.add('coord-create-round-btn');addBtn.disabled=busy;meta.append(addBtn);
+    }
+    return renderStudentPageHeader({title:PAGE[page][0],description:PAGE[page][1],meta});}
   const intakeHost=el('div','coord-content');
   let heading=header();root.append(heading,intakeHost,content);
   function drawHeader(){const next=header();heading.replaceWith(next);heading=next;}
@@ -182,12 +187,67 @@ export function renderCoordinatorWorkspace({client,applicationClient,page='revie
       finally{busy=false;form.removeAttribute('aria-busy');if(!stopped())for(const [control,prior] of disabled)if(control.isConnected)control.disabled=prior;}
     });
   }
+  function openCreateRoundModal(){
+    if(busy || !cycles.length)return;
+    const form=el('form','coord-return-form');
+    const nameInput=el('input');nameInput.type='text';nameInput.required=true;nameInput.maxLength=200;nameInput.placeholder='เช่น CO-ED 2569/2 · รอบรับสมัครสหกิจศึกษา';
+    const currentCycle=cycles.find(c=>c.id===cycleId) || cycles[0];
+    const defaultYear=Number(currentCycle?.academic_year) || (new Date().getFullYear()+543);
+    const yearInput=el('input');yearInput.type='number';yearInput.required=true;yearInput.min='2500';yearInput.max='2700';yearInput.value=String(defaultYear);
+    const semSelect=select('ภาคเรียน',[['1','ภาคเรียนที่ 1'],['2','ภาคเรียนที่ 2'],['3','ภาคฤดูร้อน (3)']],String(currentCycle?.semester===1?2:1));
+    const pair=el('div','coord-schedule-pair');pair.append(field('ปีการศึกษา (พ.ศ.)',yearInput),semSelect.element);
+    const templateSelect=select('คัดลอกโครงสร้างสิทธิ์และเกณฑ์จากรอบต้นแบบ',cycles.map(c=>[c.id,c.name]),currentCycle?.id || '');
+    const modeSelect=select('วิธีเปิดรับสมัครเริ่มต้น',[['CLOSED','ปิดรับสมัคร (เปิดภายหลังได้ทันที)'],['MANUAL_OPEN','เปิดรับจนกว่าจะสั่งปิด'],['SCHEDULED','กำหนดวัน–เวลาอัตโนมัติ (เวลาไทย UTC+7)']],'MANUAL_OPEN');
+    const range=el('div','coord-schedule-pair'),opensInput=el('input'),closesInput=el('input');
+    for(const inp of [opensInput,closesInput])inp.type='datetime-local';
+    range.append(field('เปิดรับ · วันเวลาไทย',opensInput),field('ปิดรับ · วันเวลาไทย',closesInput));
+    const updateRange=()=>{const scheduled=modeSelect.control.value==='SCHEDULED';range.hidden=!scheduled;opensInput.required=closesInput.required=scheduled;};
+    updateRange();
+    let pending=false,roundAttempt=null;
+    const resetAttempt=()=>{roundAttempt=null;};
+    for(const ctrl of [nameInput,yearInput,semSelect.control,templateSelect.control,modeSelect.control,opensInput,closesInput])ctrl.addEventListener('input',()=>{resetAttempt();updateRange();});
+    const message=el('p','coord-feedback');message.setAttribute('role','status');
+    const actions=el('div','coord-schedule-actions');actions.style.margin='4px 0 0';
+    const cancelBtn=button('ยกเลิก',()=>{if(!pending)modal.close();});
+    const submitBtn=button('สร้างรอบรับสมัครใหม่',null,{primary:true});submitBtn.type='submit';
+    actions.append(cancelBtn,submitBtn);
+    form.append(field('ชื่อรอบรับสมัคร',nameInput),pair,templateSelect.element,
+      note('ระบบจะคัดลอกผู้ประสานงาน กรรมการ 3 ท่าน เส้นทางนักศึกษา TU (ภาคปกติ/ภาคพิเศษ หลักสูตร 61/66) และเกณฑ์วิชาการที่ยืนยันแล้วจากรอบต้นแบบให้อัตโนมัติ โดยไม่กระทบข้อมูลใบสมัครเดิม'),
+      modeSelect.element,range,message,actions);
+    const modal=dialog(root,'สร้างรอบรับสมัครใหม่',form,{signal,canClose:()=>!pending});
+    modal.classList.add('coord-dialog--confirmation');
+    modal.addEventListener('cancel',e=>{if(pending)e.preventDefault();});
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();if(pending || !form.reportValidity())return;
+      const trimmed=nameInput.value.trim();if(!trimmed){feedback(message,'กรุณาระบุชื่อรอบรับสมัคร',true);nameInput.focus();return;}
+      const body={template_cycle_id:templateSelect.control.value,name:trimmed,academic_year:Number(yearInput.value),semester:Number(semSelect.control.value),mode:modeSelect.control.value};
+      if(body.mode==='SCHEDULED'){
+        body.opens_at=opensInput.value+':00+07:00';body.closes_at=closesInput.value+':00+07:00';
+        if(Date.parse(body.closes_at)<=Date.parse(body.opens_at)){feedback(message,'วันปิดรับต้องอยู่หลังวันเปิดรับ',true);closesInput.focus();return;}
+      }
+      roundAttempt ||= {...body,operation_id:crypto.randomUUID()};
+      pending=true;busy=true;for(const ctrl of form.querySelectorAll('input,select,button'))ctrl.disabled=true;
+      feedback(message,'กำลังสร้างรอบรับสมัครใหม่…');
+      try{
+        const created=await request('/rounds',{method:'POST',body:roundAttempt});if(stopped())return;
+        const nextCycle={id:created.id || created.cycle_id,name:created.name,academic_year:created.academic_year,semester:created.semester,status:created.status || 'OPEN'};
+        cycles=[nextCycle,...cycles.filter(c=>c.id!==nextCycle.id)];
+        cycleId=nextCycle.id;try{window.sessionStorage?.setItem('coed:coordinator:cycleId',cycleId);}catch{}
+        dirty=false;academicDirty=false;scheduleAttempt=null;intakePanel=null;modal.close();drawHeader();load();
+        feedback(status,'สร้างรอบรับสมัครใหม่แล้ว: '+nextCycle.name);status.focus();
+      }catch(error){
+        if(!stopped()){feedback(message,(error.message || 'สร้างรอบไม่สำเร็จ')+' · ข้อมูลที่กรอกยังอยู่ สามารถลองอีกครั้งได้',true);message.tabIndex=-1;message.focus();
+          if(error.status===401)onSessionExpired?.();if(error.status===403)onAccessDenied?.('ไม่มีสิทธิ์ทำรายการในขอบเขตนี้');}
+      }finally{pending=false;busy=false;if(!stopped()&&modal.isConnected)for(const ctrl of form.querySelectorAll('input,select,button'))ctrl.disabled=false;}
+    });
+    nameInput.focus();
+  }
   async function loadSchedule(){const token=++queryToken;content.replaceChildren(status,el('p','coord-loading','กำลังโหลดกำหนดการ…'));
     if(intakePanel?.cycleId!==cycleId){intakePanel=renderIntakeControls({request,cycleId,signal,onBusy:value=>{busy=value;}});intakeHost.replaceChildren(intakePanel.element);}
     try{const data=await request('/schedules/'+cycleId);if(stopped()||token!==queryToken)return;currentSchedule=data;schedulePage(data);}catch(error){failure(error);if(!stopped()&&token===queryToken)content.append(button('ลองโหลดกำหนดการอีกครั้ง',loadSchedule));}}
   function load(){if(page==='schedule')loadSchedule();else if(page==='tracking')trackingPage();else reviewPage();}
   async function start(){feedback(status,'กำลังโหลดรอบที่ได้รับมอบหมาย…');content.append(status);
-    try{const options=await request('/options');if(stopped())return;cycles=options.cycles || [];
+    try{const options=await request('/options');if(stopped())return;cycles=options.cycles || [];canCreateRound=options.can_create_round!==false && cycles.length>0;
       let savedCycle=null;try{savedCycle=window.sessionStorage?.getItem('coed:coordinator:cycleId');}catch{}
       const preferred=cycles.find(c=>c.id===savedCycle)||cycles.find(c=>/2569/.test(c.name || ''))||cycles.find(c=>!/จำลอง/.test(c.name || ''))||cycles[0];
       cycleId=preferred?.id || '';try{if(cycleId)window.sessionStorage?.setItem('coed:coordinator:cycleId',cycleId);}catch{}
