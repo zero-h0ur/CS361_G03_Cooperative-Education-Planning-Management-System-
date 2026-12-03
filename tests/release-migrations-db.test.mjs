@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createDisposablePublicDatabase } from './helpers/disposable-public-database.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
@@ -6,25 +7,25 @@ import { readReviewedMigrations } from '../scripts/operations/reviewed-migration
 import { buildCatalogue } from '../scripts/import-companies-csv.mjs';
 import { buildImportSql } from '../scripts/operations/partner-import-sql.mjs';
 
-test('release/import checks preserve stored LF history and reject tampering in an isolated PostgreSQL schema',
+test('release/import checks preserve stored LF history and reject tampering in an isolated PostgreSQL database',
   { skip: !process.env.CO_ED_APPLICATION_TEST_DATABASE_URL && !process.env.CI }, async t => {
     const url = new URL(process.env.CO_ED_APPLICATION_TEST_DATABASE_URL);
     assert.ok(['localhost', '127.0.0.1'].includes(url.hostname));
     assert.match(url.pathname, /^\/coed_(?:v4_application|v3)_test$/);
     assert.equal(process.env.NODE_ENV, 'test');
-    const pool = new pg.Pool({ connectionString: url.href });
-    const schema = 'release_' + randomUUID().replaceAll('-', '');
-    const client = await pool.connect();
+    const admin = new pg.Pool({ connectionString: url.href });
+    let database, pool, client;
     try {
-      await client.query(`CREATE SCHEMA "${schema}"`);
-      await client.query(`SET search_path TO "${schema}",public`);
+      database = await createDisposablePublicDatabase(admin, url, 'release');
+      pool = new pg.Pool({ connectionString: database.connectionString });
+      client = await pool.connect();
       await client.query('CREATE TABLE schema_migrations(version text PRIMARY KEY,checksum char(64))');
       const migrations = readReviewedMigrations();
       for (const row of migrations) {
         await client.query(row.sql);
         await client.query('INSERT INTO schema_migrations VALUES($1,$2)', [row.name, row.checksum]);
       }
-      // Non-empty private data, created only in this random test schema.
+      // Non-empty private data, created only in this disposable database.
       const user = randomUUID();
       await client.query("INSERT INTO users(id,role) VALUES($1,'STUDENT')", [user]);
       const before = (await client.query('SELECT version,checksum FROM schema_migrations ORDER BY version')).rows;
@@ -71,10 +72,9 @@ test('release/import checks preserve stored LF history and reject tampering in a
         await unchanged();
       });
     } finally {
-      await client.query('ROLLBACK');
-      await client.query('RESET search_path');
-      if (!/^release_[a-f0-9]{32}$/.test(schema)) throw new Error('Unsafe test schema cleanup');
-      await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      client.release(); await pool.end();
+      client?.release();
+      await pool?.end();
+      await database?.drop();
+      await admin.end();
     }
   });

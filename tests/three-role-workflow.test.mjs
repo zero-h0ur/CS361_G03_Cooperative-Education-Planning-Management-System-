@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { createDisposablePublicDatabase } from './helpers/disposable-public-database.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
@@ -33,31 +34,26 @@ test('company matching ignores case and whitespace without merging distinct comp
   assert.notEqual(v.companyNameKey('Example Bank'),v.companyNameKey('Example Bank Technology'));
 });
 
-test('three-role workflow on isolated PostgreSQL schema', {skip:!process.env.CO_ED_WORKFLOW_TEST_DATABASE_URL}, async t => {
+test('three-role workflow on an isolated PostgreSQL database', {skip:!process.env.CO_ED_WORKFLOW_TEST_DATABASE_URL}, async t => {
   const url = new URL(process.env.CO_ED_WORKFLOW_TEST_DATABASE_URL);
   assert.ok(['127.0.0.1','localhost'].includes(url.hostname),'Use an explicitly disposable local test server.');
-  const admin=new Pool({connectionString:url.href}), schema=`wf_${randomUUID().replaceAll('-','')}`;
-  let pool, files = [];
+  const admin=new Pool({connectionString:url.href});
+  let database, pool, files = [];
   const legacyStudent=randomUUID(),legacyPlan=randomUUID();
   try {
-    await admin.query(`CREATE SCHEMA "${schema}"`);
-    const c=await admin.connect();
-    try {
-      await c.query(`SET search_path TO "${schema}"`);
-      await c.query('CREATE TABLE schema_migrations(version TEXT PRIMARY KEY,checksum CHAR(64))');
-      files=(await readdir(new URL('../src/db/migrations/',import.meta.url))).filter(f=>f.endsWith('.sql')).sort();
-      for (const [i,file] of files.entries()) {
-        if (i===1) await c.query(`SET search_path TO "${schema}",public`);
-        const sql=await readFile(new URL(`../src/db/migrations/${file}`,import.meta.url),'utf8');
-        await c.query(sql);
-        await c.query('INSERT INTO schema_migrations VALUES($1,$2)',[file,createHash('sha256').update(sql).digest('hex')]);
-        if(i===0) {
-          await c.query(`INSERT INTO students(id,anonymous_ref,source,visibility,data_status) VALUES($1,'LEGACY-PRESERVE','test','private','mock')`,[legacyStudent]);
-          await c.query(`INSERT INTO plans(id,student_id,source,visibility,data_status) VALUES($1,$2,'test','private','mock')`,[legacyPlan,legacyStudent]);
-        }
+    database=await createDisposablePublicDatabase(admin,url,'three_role');
+    pool=new Pool({connectionString:database.connectionString,max:12});
+    await pool.query('CREATE TABLE schema_migrations(version TEXT PRIMARY KEY,checksum CHAR(64))');
+    files=(await readdir(new URL('../src/db/migrations/',import.meta.url))).filter(f=>f.endsWith('.sql')).sort();
+    for (const [i,file] of files.entries()) {
+      const sql=await readFile(new URL(`../src/db/migrations/${file}`,import.meta.url),'utf8');
+      await pool.query(sql);
+      await pool.query('INSERT INTO schema_migrations VALUES($1,$2)',[file,createHash('sha256').update(sql).digest('hex')]);
+      if(i===0) {
+        await pool.query(`INSERT INTO students(id,anonymous_ref,source,visibility,data_status) VALUES($1,'LEGACY-PRESERVE','test','private','mock')`,[legacyStudent]);
+        await pool.query(`INSERT INTO plans(id,student_id,source,visibility,data_status) VALUES($1,$2,'test','private','mock')`,[legacyPlan,legacyStudent]);
       }
-    } finally { await c.query('RESET search_path'); c.release(); }
-    pool=new Pool({connectionString:url.href,options:`-c search_path=${schema},public`,max:12});
+    }
     const q=(sql,params=[])=>pool.query(sql,params);
     const staffId=randomUUID(),advisorId=randomUUID(),advisor2=randomUUID(),cycle=randomUUID(),company=randomUUID(),position=randomUUID();
     await q(`INSERT INTO users(id,role,display_name) VALUES ($1,'STAFF','Test Staff'),($2,'ADVISOR','Test Advisor'),($3,'ADVISOR','Test Advisor 2')`,[staffId,advisorId,advisor2]);
@@ -259,10 +255,9 @@ test('three-role workflow on isolated PostgreSQL schema', {skip:!process.env.CO_
       try {
         await admin.query(`CREATE ROLE ${runtimeRole} NOLOGIN`);
         const script=(await readFile(new URL('../src/db/operations/v3-runtime-grants.sql',import.meta.url),'utf8'))
-          .replace(/^\\set[^\n]*\n/m,'').replaceAll('public.',`${schema}.`).replaceAll('SCHEMA public',`SCHEMA ${schema}`)
-          .replaceAll("'public'",`'${schema}'`).replaceAll('coed_app',runtimeRole);
+          .replace(/^\\set[^\n]*\n/m,'').replaceAll('coed_app',runtimeRole);
         await q(script);
-        runtimePool=new Pool({connectionString:url.href,options:`-c search_path=${schema},public`,max:3});
+        runtimePool=new Pool({connectionString:database.connectionString,max:3});
         const {ThreeRoleRepository}=require('../src/db/repositories/three-role-repository');
         const repository=new ThreeRoleRepository({pool:runtimePool});
         repository.getClient=async()=>{const c=await runtimePool.connect();await c.query(`SET ROLE ${runtimeRole}`);return c;};
@@ -283,17 +278,22 @@ test('three-role workflow on isolated PostgreSQL schema', {skip:!process.env.CO_
       } finally {
         await runtimePool?.end();
         // Drop only this test's isolated role and its grants; no application data reset.
-        await admin.query(`DROP OWNED BY ${runtimeRole}`);
+        await pool.query(`DROP OWNED BY ${runtimeRole}`);
         await admin.query(`DROP ROLE ${runtimeRole}`);
       }
     });
     await t.test('challenge provisioning is INSERT-only/idempotent; Admin Ops writes versioned audited account changes only',async()=>{
       const manifest=JSON.parse(operatorFunction('live-challenge',
         'json.dumps({"marker":m.MARKER,"issuer":m.ISSUER,"accounts":[dict(r,sub=str(__import__("uuid").uuid4())) for r in m.roster()]})',{}));
-      const rewrite=sql=>sql.replaceAll('public.',`${schema}.`).replaceAll('pg_catalog,public',`pg_catalog,${schema}`);
-      const execute=async sql=>{const c=await pool.connect();try{return await c.query(rewrite(sql));}catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}};
+      const execute=async sql=>{const c=await pool.connect();try{return await c.query(sql);}catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}};
       const sql=operatorFunction('live-challenge','m.provisioning_sql(v)',manifest);
-      await execute(sql);await execute(sql);
+      await assert.rejects(execute(sql), /Wrong database/);
+      // Apply the same provisioning SQL with its target check restricted to this fixture.
+      const fixtureName=new URL(database.connectionString).pathname.slice(1);
+      const fixtureSql=sql.replace("current_database()<>'coed' AND current_database()<>'coed_v3_test'",
+        `current_database()<>'${fixtureName}'`);
+      assert.notEqual(fixtureSql,sql);
+      await execute(fixtureSql);await execute(fixtureSql);
       assert.equal((await q("SELECT count(*)::int n FROM students WHERE source='CO-ED Live Challenge 135 synthetic'")).rows[0].n,3);
       assert.equal((await q("SELECT count(*)::int n FROM plans p JOIN students s ON s.id=p.student_id WHERE s.source='CO-ED Live Challenge 135 synthetic'")).rows[0].n,0);
       const owner=manifest.accounts.find(r=>r.role==='ADMIN').user_id;
@@ -310,7 +310,7 @@ test('three-role workflow on isolated PostgreSQL schema', {skip:!process.env.CO_
     });
   } finally {
     await pool?.end();
-    if (/^wf_[a-f0-9]{32}$/.test(schema)) await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
+    await database?.drop();
     await admin.end();
   }
 });
