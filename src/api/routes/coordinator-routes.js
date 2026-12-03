@@ -16,6 +16,7 @@ function registerCoordinatorRoutes(router,protect,options={}) {
     }});
   const filters=['cycle_id','search','state','curriculum','program_type','sort','page','pageSize'];
   add('GET','/api/v4/coordinator/options',a=>service.options(a));
+  add('POST','/api/v4/coordinator/rounds',(a,_id,b)=>service.createRound(a,b),[],true);
   add('GET',/^\/api\/v4\/coordinator\/intake\/([^/]+)$/, (a,id)=>intake.get(a,id));
   add('POST',/^\/api\/v4\/coordinator\/intake\/([^/]+)$/, (a,id,b)=>intake.set(a,id,b),[],true);
   add('GET','/api/v4/coordinator/applications',(a,_id,_body,q)=>service.list(a,q),filters);

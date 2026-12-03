@@ -1,6 +1,6 @@
 import {el,button,field,select,note,dialog,bangkokInput,date,feedback} from './components.js';
 const LABELS={CLOSED:'ปิดรับสมัคร',MANUAL_OPEN:'เปิดรับจนกว่าจะสั่งปิด',SCHEDULED:'กำหนดวัน–เวลาอัตโนมัติ'};
-export function renderIntakeControls({request,cycleId,signal,onBusy=()=>{}}){
+export function renderIntakeControls({request,cycleId,signal,onBusy=()=>{},onSaved=()=>{}}){
   const root=el('section','coord-intake-controls');root.setAttribute('aria-label','ควบคุมการรับสมัคร');
   let data,dirty=false,busy=false,attempt,token=0;
   const status=el('p','coord-feedback');status.setAttribute('role','status');status.tabIndex=-1;
@@ -26,7 +26,14 @@ export function renderIntakeControls({request,cycleId,signal,onBusy=()=>{}}){
     update();for(const control of form.querySelectorAll('input,select,button'))control.disabled=!data.can_control;
     if(!data.can_control)root.append(note('อ่านอย่างเดียว: ต้องจัดเตรียมรอบและมอบหมายทั้งรอบให้บัญชี Coordinator นี้ก่อน'));
     const history=el('details','coord-intake-history');history.append(el('summary','','ประวัติเปิด/ปิดรับสมัคร'));
-    const list=el('ol');for(const event of data.history || [])list.append(el('li','',`${date(event.created_at,true)} · ${LABELS[event.previous_mode] || '—'} → ${LABELS[event.mode] || '—'} · รุ่น ${event.version}`));
+    const list=el('ul','coord-intake-history-list');
+    (data.history || []).forEach((event,index)=>{
+      const action=event.previous_mode===event.mode
+        ?(event.mode==='SCHEDULED'?'ปรับช่วงวัน–เวลาอัตโนมัติ':(LABELS[event.mode] || '—'))
+        :`${LABELS[event.previous_mode] || '—'} → ${LABELS[event.mode] || '—'}`;
+      const prefix=index===0?'ล่าสุด · ':'';
+      list.append(el('li','',`${prefix}${date(event.created_at,true)} · ${action}`));
+    });
     if(!list.children.length)history.append(el('p','','ยังไม่มีการเปลี่ยนสถานะ'));else history.append(list);root.append(history);
     form.addEventListener('submit',e=>{e.preventDefault();if(busy || !data.can_control || !form.reportValidity())return;
       const body={expected_version:state.version,mode:mode.control.value};
@@ -40,7 +47,7 @@ export function renderIntakeControls({request,cycleId,signal,onBusy=()=>{}}){
         for(const control of form.querySelectorAll('input,select,button'))control.disabled=true;reload.disabled=true;
         feedback(status,'กำลังบันทึกการเปิด/ปิด…');
         try{const saved=await request('/intake/'+cycleId,{method:'POST',body:attempt});if(stopped())return;
-          data=saved;dirty=false;attempt=null;modal.close();draw();feedback(status,saved.idempotent_replay?'ยืนยันรายการเดิมแล้ว · โหลดสถานะล่าสุดก่อนเปลี่ยนอีกครั้ง':'บันทึกการรับสมัครแล้ว');status.focus();}
+          data=saved;dirty=false;attempt=null;modal.close();draw();onSaved(saved);feedback(status,saved.idempotent_replay?'ยืนยันรายการเดิมแล้ว · โหลดสถานะล่าสุดก่อนเปลี่ยนอีกครั้ง':'บันทึกการรับสมัครแล้ว');status.focus();}
         catch(error){if(!stopped()){feedback(status,(error.message || 'บันทึกไม่สำเร็จ')+' · ค่าที่กรอกยังอยู่ กรุณาโหลดล่าสุดหากสถานะขัดแย้ง',true);modal.close();status.focus();}}
         finally{busy=false;onBusy(false);if(!stopped()){for(const control of form.querySelectorAll('input,select,button'))control.disabled=!data.can_control;reload.disabled=false;}}
       },{primary:true});copy.append(confirm);const modal=dialog(root,'ยืนยันการรับสมัคร',copy,{signal,canClose:()=>!busy});

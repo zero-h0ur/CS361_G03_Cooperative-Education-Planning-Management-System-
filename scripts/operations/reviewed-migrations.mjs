@@ -23,6 +23,10 @@ export const REVIEWED_MIGRATIONS = Object.freeze([
   ['017_tu_phase1_delivery.sql', '1aa9a90ae9e91b8a01f8ef8c29e81301e03f2e8339db4266a44f2988dd0b7c5c'],
   ['023_phase1_academic_review.sql', 'd361f970dd94dc5fb4b42da172dde8c58894be3ca2148a5b2748be571f31ca10'],
   ['024_coordinator_review_window.sql', '5a4db76e5abe6e44692929dad360a783837f5fe9d267fb1bad0e818aa408113f'],
+  ['025_coordinator_create_round.sql', 'dd66a0793b7a198b442abfb7830834f4e33a975e0711ab3567480d75008fe93c'],
+  ['025_phase1_result_publication.sql', 'c08e1113c5726d8a795c81621eb7471344afb0ffcd591abd9898869103b23f7b'],
+  ['026_fix_create_coordinator_round_ambiguity.sql', 'f16b4932d037960ca486b7dcb42f14792fbe9c20c7c6c38794957e4c110ddb4c'],
+  ['027_harden_create_coordinator_round.sql', '4b0b8762e0edd6916f51143e1d60eefd87e6bf34eb97dbde5049b9535bc31b99'],
 ].map(row => Object.freeze(row)));
 
 const defaultDirectory = fileURLToPath(new URL('../../src/db/migrations/', import.meta.url));

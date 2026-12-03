@@ -4,8 +4,11 @@ import {createWorkspaceIcon} from '../ui/workspace-presentation.js';
 import {el,text,score,date,button,badge,rows,table,note,dialog} from './components.js';
 const {GROUPS,EXTRAS,GRADES,POSITIONS}=form;
 export const TABS=[['summary','สรุปใบสมัคร'],['grades','ผลการเรียน'],['documents','เอกสารแนบ'],['skills','งานและทักษะ'],['declarations','คุณสมบัติ 7 ข้อ']];
-const documentKinds=[['resume','Resume / CV'],['transcript','Transcript'],['photo','รูปถ่ายนักศึกษา'],['conduct','ใบรับรองความประพฤติ']];
+const coreDocumentKinds=[['resume','CV'],['transcript','Transcript'],['photo','รูปถ่ายนักศึกษา']];
+const legacyConductKind=['conduct','ใบรับรองความประพฤติ'];
+const allDocumentKinds=[...coreDocumentKinds,legacyConductKind];
 const grade=value=>value===null || value===undefined || value===''?'—':GRADES.find(([p])=>Number(p)===Number(value))?.[1] || text(value);
+const responseLabels={CONFIRMATION_SUBMITTED:'นักศึกษายืนยันสิทธิ์',CONFIRMATION_WAIVED:'นักศึกษาสละสิทธิ์',CONFIRMATION_AUTO_WAIVED:'ระบบบันทึกว่าหมดเขตยืนยันสิทธิ์'};
 
 export function summaryPanel(record) {
   const {official:o={},payload:p={}}=record,root=el('div','coord-summary');
@@ -15,7 +18,16 @@ export function summaryPanel(record) {
     ['สาขาวิชา',o.department],['หลักสูตร / กลุ่มวิชาเอก',[record.curriculum?'หลักสูตร '+record.curriculum:null,p.major_group].filter(Boolean).join(' / ')],['ปีที่เข้าศึกษา',o.entry_year]]));
   const contact=el('div');contact.append(rows('ข้อมูลการติดต่อ',[
     ['อีเมลมหาวิทยาลัย',o.institutional_email || p.institutional_email],['อีเมลที่ติดต่อได้',p.contact_email],['เบอร์โทรศัพท์',p.contact_phone],['ที่อยู่ที่ติดต่อได้',p.contact_address]]),
-    rows('ผู้ปกครอง / ผู้ติดต่อฉุกเฉิน',[['ชื่อผู้ติดต่อ',p.guardian_name],['ความสัมพันธ์',p.guardian_relationship],['เบอร์โทรศัพท์',p.guardian_phone],['ที่อยู่ผู้ปกครอง',p.guardian_address]]));root.append(contact);return root;
+    rows('ผู้ปกครอง / ผู้ติดต่อฉุกเฉิน',[['ชื่อผู้ติดต่อ',p.guardian_name],['ความสัมพันธ์',p.guardian_relationship],['เบอร์โทรศัพท์',p.guardian_phone],['ที่อยู่ผู้ปกครอง',p.guardian_address]]));root.append(contact);
+  if(record.result_history){
+    const result=record.result_history;
+    root.append(rows('ประวัติผลคัดเลือกของใบสมัคร',[
+      ['ผลที่ประกาศ',result.outcome==='SELECTED'?'ได้รับคัดเลือก':'ไม่ได้รับคัดเลือก'],
+      ['กรรมการยืนยันผล',date(result.decided_at,true)],['ผู้ประสานงานประกาศผล',date(result.announced_at,true)],
+      ...result.responses.map(event=>[responseLabels[event.event_type],date(event.created_at,true)])
+    ]));
+  }
+  return root;
 }
 export function gradesPanel(record,{all=false,onAll}={}) {
   const {payload:p={}}=record,root=el('div'),heading=el('div','coord-section-heading');
@@ -48,9 +60,10 @@ export function gradesPanel(record,{all=false,onAll}={}) {
 }
 export function documentsPanel(record,onDownload) {
   const root=el('div'),heading=el('div','coord-section-heading'),intro=el('div');intro.append(el('h3','','เอกสารประกอบการสมัคร'),el('p','coord-muted','เปิดเอกสารแต่ละรายการเพื่อตรวจสอบ'));
-  const count=documentKinds.filter(([kind])=>(record.documents || []).some(d=>d.kind===kind)).length;heading.append(intro,el('p','',`แนบแล้ว ${count} จาก 4 รายการ`));root.append(heading);
+  const visibleKinds=(record.documents || []).some(d=>d.kind==='conduct')?[...coreDocumentKinds,legacyConductKind]:coreDocumentKinds;
+  const count=visibleKinds.filter(([kind])=>(record.documents || []).some(d=>d.kind===kind)).length;heading.append(intro,el('p','',`แนบแล้ว ${count} จาก ${visibleKinds.length} รายการ`));root.append(heading);
   const docs=table(['เอกสาร','ไฟล์แนบ','สถานะ','ดำเนินการ'],'เอกสารในฉบับที่นักศึกษาส่ง');
-  for(const [kind,title] of documentKinds){const doc=(record.documents || []).find(d=>d.kind===kind),tr=el('tr');
+  for(const [kind,title] of visibleKinds){const doc=(record.documents || []).find(d=>d.kind===kind),tr=el('tr');
     const name=el('td','',title),meta=el('td'),status=el('td'),action=el('td');meta.append(el('strong','',doc?.filename || '—'));
     if(doc)meta.append(el('small','coord-muted',`${doc.content_type || ''}${doc.byte_size?' · '+Math.ceil(doc.byte_size/1024)+' KB':''}`));
     status.append(badge(doc?'FORWARDED':'RETURNED',doc?'แนบแล้ว':'ยังไม่แนบ'));
@@ -104,7 +117,7 @@ export function renderDetail(record,{activeTab='summary',onTab,onReturn,onForwar
     for(const panel of panels.children)panel.hidden=panel.dataset.panel!==key;onTab?.(key);
   };
   for(const [key,label] of TABS){const b=button(label,()=>activate(key));b.className='coord-tab';b.dataset.tab=key;b.setAttribute('role','tab');b.id=prefix+'-'+key;b.setAttribute('aria-controls',b.id+'-panel');
-    if(key==='documents')b.append(el('span','coord-tab-count',String((record.documents || []).filter(d=>documentKinds.some(([k])=>k===d.kind)).length)));
+    if(key==='documents')b.append(el('span','coord-tab-count',String((record.documents || []).filter(d=>allDocumentKinds.some(([k])=>k===d.kind)).length)));
     b.addEventListener('keydown',event=>{let index=TABS.findIndex(([id])=>id===activeTab);if(event.key==='ArrowRight')index=(index+1)%TABS.length;else if(event.key==='ArrowLeft')index=(index+TABS.length-1)%TABS.length;else if(event.key==='Home')index=0;else if(event.key==='End')index=TABS.length-1;else return;event.preventDefault();activate(TABS[index][0],true);});
     tablist.append(b);const panel=el('section','coord-tab-panel');panel.id=b.id+'-panel';panel.dataset.panel=key;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',b.id);panel.tabIndex=0;panel.append(content[key]());panels.append(panel);
   }activate(activeTab);root.append(tablist,panels);

@@ -24,6 +24,8 @@
 | เหตุผลและ tradeoffs | [Decisions index](decisions/README.md) | บันทึกการตัดสินใจ |
 | AWS รุ่นใด เปิด/ปิดอะไร | [Current deployment](operations/current-deployment.md) | หลักฐาน Deploy แบบระบุวันที่ |
 | ทดสอบ intake อย่างไร/ข้อจำกัด | [Student intake verification](operations/student-intake-verification.md) | ผลทดสอบและวิธีตรวจ |
+| ตรวจปัญหา กู้คืน และติดตามต้นทุน V4 | [V4 availability and recovery](operations/v4-availability-recovery-readiness.md) | คู่มือและหลักฐาน #146 |
+| ตรวจรับ Phase 1 และส่งต่อ V4 | [V4 release handover](operations/v4-release-handover.md), [ผล TC1/TC2](evidence/v4-phase1-acceptance.md) | คู่มือและหลักฐาน #147 |
 | พัฒนาในเครื่อง/ข้อมูลจำลอง | [Team Dev/Test](operations/team-dev-test.md), [UI Preview](frontend/local-ui-preview.md) | คู่มือ local; อ่านข้อจำกัด suite ใหม่ด้วย |
 | Branch/PR/review | [CONTRIBUTING](../CONTRIBUTING.md) | กระบวนการทีม |
 | สิทธิ์ Repo/AWS ต่างจาก role ในแอปอย่างไร | [Team access](operations/team-access.md) | คู่มือสิทธิ์; ไม่ใช่รายการอนุมัติใหม่ |
@@ -52,6 +54,7 @@
 - [Load-test DB preparation](operations/loadtest-rds-preparation.md) และ [local verification](operations/loadtest-preparation-verification.md): งานฐานจำลองของรณกฤต, input/handoff, monitoring และ CI; แยกผล local ออกจาก B1/B2a/B2b ตามวันที่ ไม่ใช่การอนุมัติ cloud/load test รอบใหม่
 - [Local release candidate](operations/v4-local-release-candidate.md): การแพ็กและ release gate ไม่ใช่คำสั่ง Deploy อัตโนมัติ
 - [Load-test B1 infrastructure](operations/loadtest-b1-infrastructure.md): snapshot ฐานว่างแยกที่ได้รับอนุมัติ ไม่ใช่ schema/API/auth readiness หรือการอนุมัติยิงโหลด
+- [V4 recovery and Learner Lab retirement](operations/v4-recovery-and-retirement.md): หลักฐานซ้อมกู้คืนในเครื่อง ขอบเขตการตรวจ AWS และรายการค้างของ #146/#148
 - [Load-test B2a bootstrap](operations/loadtest-b2a-bootstrap.md): ขอบเขต schema/runtime แบบ test-only, endpoint backup/additive changes และผล trial/cleanup; ยังไม่ใช่ข้อมูล/API/Load Test acceptance
 - [Load-test B2b data](operations/loadtest-b2b-data.md): นำเข้าบริษัท/ตำแหน่งสมมติ ผูกบัญชีทดสอบกับ DRAFT ในรอบ OPEN และตรวจ PATCH แบบ rollback; แยกผลข้อมูลออกจาก API/JWT/load และรายงาน cleanup ชั่วคราว
 
@@ -81,3 +84,5 @@
 - [Coordinator review-window verification](operations/review-window-verification.md): local independent date setup, migration trial and testing limits (2026-11-10).
 - [Coordinator Committee-results contract](api/v4-coordinator-results.md) และ [local verification](operations/coordinator-results-verification.md): Dashboard อ่านผลที่ยืนยันแล้ว แยกจากการตัดสิน/ประกาศผล (2026-11-10).
 - [V4 real-user testing evidence](evidence/v4-real-user-testing.md): PII-stripped V4 TC1/TC2 (Coordinator/Committee) and V2 peer testing findings linked to PR fixes and limits (2026-12-02).
+- [V4 availability & recovery readiness (#146)](operations/v4-availability-recovery-readiness.md): จุดล้มเหลว, ช่องทางตรวจปัญหา, rollback/snapshot และข้อจำกัดที่ทีมยอมรับ (2026-12-02).
+- [V4 release verification & handover (#147)](operations/v4-release-handover.md): ความสอดคล้องโค้ด/Deploy, ผลตรวจ local, คู่มือ Test Access และรายการงานค้าง (2026-12-02).

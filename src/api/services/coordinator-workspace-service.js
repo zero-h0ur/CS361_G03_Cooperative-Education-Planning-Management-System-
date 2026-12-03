@@ -13,6 +13,8 @@ const results=require('./coordinator-results');
 const domain=require('./coordinator-domain');
 const {assertDeliverySchema}=require('../../db/phase1-delivery');
 const {confirmationWindow}=require('./phase1-schedule-compat');
+const intakeControl=require('../../db/intake-control');
+const {input:validateIntakeInput}=require('./intake-control-service');
 
 const panelKey=c=>[c.cycle_id,c.department,c.committee_one,c.committee_two,c.committee_three].join(':');
 const track=value=>/พิเศษ|special|\bACS\b/i.test(value || '')?'special':/ปกติ|normal|regular|\bCIS\b/i.test(value || '')?'regular':'unknown';
@@ -31,7 +33,9 @@ class CoordinatorWorkspaceService {
   }
   async options(actor) {
     const cohorts=await this.scope(this.db(),actor);
-    return {cycles:[...new Map(cohorts.map(c=>[c.cycle_id,{id:c.cycle_id,name:c.cycle_name,status:c.cycle_status}])).values()]};
+    const cycles=[...new Map(cohorts.map(c=>[c.cycle_id,{id:c.cycle_id,name:c.cycle_name,academic_year:c.academic_year,semester:c.semester,status:c.cycle_status}])).values()];
+    const maintenanceOff=!process.env.COED_API_MAINTENANCE || process.env.COED_API_MAINTENANCE==='off';
+    return {cycles,can_create_round:maintenanceOff && cycles.length>0};
   }
   async rows(db,actor,filters={}) {
     const scope=await this.scope(db,actor,filters.cycle_id);
@@ -100,8 +104,19 @@ class CoordinatorWorkspaceService {
   async detail(actor,id) {
     v.uuid(id,'application_id');const db=this.db();const row=(await this.rows(db,actor)).find(r=>r.id===id);
     if(!row)throw new NotFoundError('ไม่พบใบสมัครที่คุณมีสิทธิ์ตรวจ');
-    const history=(await db.query('SELECT id,application_version,submitted_at,checksum FROM phase1_submissions WHERE application_id=$1 ORDER BY application_version DESC',[id])).rows;
-    const reviews=(await db.query("SELECT action,result,created_at FROM coordinator_operations WHERE resource_id=$1 AND action IN ('return','forward') ORDER BY created_at",[id])).rows;
+    const [history,reviews,published]=await Promise.all([
+      db.query('SELECT id,application_version,submitted_at,submitted_by,checksum FROM phase1_submissions WHERE application_id=$1 ORDER BY application_version DESC',[id]),
+      db.query("SELECT action,actor_id,result,created_at FROM coordinator_operations WHERE resource_id=$1 AND action IN ('return','forward') ORDER BY created_at",[id]),
+      db.query(`SELECT result.id,result.outcome,result.confirmation_status,result.decided_at,result.decided_by,
+        result.announced_at,win.announced_by,
+        (SELECT COALESCE(jsonb_agg(jsonb_build_object('event_type',event_type,'actor_role',actor_role,
+          'actor_id',actor_id,'created_at',created_at) ORDER BY created_at,id),'[]'::jsonb)
+         FROM phase1_schedule_events WHERE cycle_id=result.cycle_id AND student_id=result.student_id
+           AND payload->>'selection_result_id'=result.id::text) AS responses
+        FROM phase1_selection_results result JOIN phase1_cycle_windows win ON win.cycle_id=result.cycle_id
+        WHERE result.application_id=$1 AND result.cycle_id=$2 AND result.student_id=$3 AND result.announced_at=win.announced_at`,
+      [id,row.cycle_id,row.student_id])
+    ]);
     const record=this.present(row,true);
     if(row.snapshot?.assessment?.review_required){
       const state=await academicReview.gate(db,{id:row.submission_id,snapshot:row.snapshot,checksum:row.checksum},row.cycle_id,{allowSynthetic:this.allowSynthetic});
@@ -109,7 +124,8 @@ class CoordinatorWorkspaceService {
       record.academic_review=state;record.can_confirm_academics=record.can_review && state.schema_ready && state.preview.can_confirm;
       record.can_forward=record.can_review && state.confirmed && state.record?.actor_id===actor.userId;
     }else record.can_forward=record.can_review;
-    return {...record,access:intake.access(actor,row.cycle_id),submission_history:history,review_history:reviews};
+    return {...record,access:intake.access(actor,row.cycle_id),submission_history:history.rows,review_history:reviews.rows,
+      result_history:published.rows[0] || null};
   }
   async command(actor,id,body,action,work) {
     if(!reviewStage() || process.env.COED_API_MAINTENANCE && process.env.COED_API_MAINTENANCE!=='off' && !['academic-review','return','forward','review-schedule'].includes(action))throw new ServiceUnavailableError('ยังไม่เปิดการทำรายการพิจารณา','COED_MAINTENANCE');
@@ -239,8 +255,10 @@ class CoordinatorWorkspaceService {
         meetings.push({cohort_id:same[0].id,cycle_id:c.cycle_id,cycle_name:c.cycle_name,department:c.department,members:[c.committee_one,c.committee_two,c.committee_three],
           version:saved?.version || 0,state:saved?.state || null,scope_limited:scopeLimited,result:results.result(saved?.state,roster,{scopeLimited})});
       }
+      const window=filters.cycle_id && meetings.length && meetings.every(m=>!m.scope_limited)
+        ? (await db.query('SELECT announced_at FROM phase1_cycle_windows WHERE cycle_id=$1',[filters.cycle_id])).rows[0] : null;
       await db.query('COMMIT');
-      return {applications,...page,meetings,dashboard:results.summary(meetings)};
+      return {applications,...page,meetings,dashboard:results.summary(meetings),announced_at:window?.announced_at || null};
     }catch(error){await db.query('ROLLBACK').catch(()=>{});throw error;}finally{db.release();}
   }
   async scheduleScope(db,actor,cycleId,lock=false) {
@@ -306,6 +324,53 @@ class CoordinatorWorkspaceService {
       [id,value.review_opens_at,value.review_closes_at,value.confirmation_opens_at,value.confirmation_closes_at,body.expected_version+1,actor.userId]);
       return {cycle_id:id,...value,version:body.expected_version+1,window_version:body.expected_window_version+1,can_edit:true,cycle_name:scope.cohorts[0].cycle_name};
     });
+  }
+  async createRound(actor,body) {
+    if(process.env.COED_API_MAINTENANCE && process.env.COED_API_MAINTENANCE!=='off')throw new ServiceUnavailableError('ยังไม่เปิดการสร้างรอบรับสมัคร','COED_MAINTENANCE');
+    roleGuard(actor,['COORDINATOR']);
+    v.fields(body,['operation_id','template_cycle_id','name','academic_year','semester','mode','opens_at','closes_at']);
+    v.uuid(body.operation_id,'operation_id');v.uuid(body.template_cycle_id,'template_cycle_id');
+    const name=typeof body.name==='string'?body.name.replace(/\r\n?/g,' ').trim():'';
+    if(!name || name.length>200 || /[\u0000-\u001f\u007f]/.test(name))throw new ValidationError('กรุณาระบุชื่อรอบรับสมัคร 1–200 ตัวอักษร');
+    const academicYear=Number(body.academic_year),semester=Number(body.semester);
+    if(!Number.isInteger(academicYear) || academicYear<2500 || academicYear>2700)throw new ValidationError('ปีการศึกษา (พ.ศ.) ต้องอยู่ระหว่าง 2500–2700');
+    if(!Number.isInteger(semester) || ![1,2,3].includes(semester))throw new ValidationError('ภาคเรียนต้องเป็น 1, 2 หรือ 3');
+    const mode=body.mode===undefined?'CLOSED':body.mode;
+    const intakeData=validateIntakeInput({operation_id:body.operation_id,expected_version:1,mode,...(body.opens_at!==undefined?{opens_at:body.opens_at}:{}),...(body.closes_at!==undefined?{closes_at:body.closes_at}:{})});
+    const db=await this.db().connect();
+    try{
+      await db.query('BEGIN');await db.query("SET LOCAL lock_timeout='5s'");
+      await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[body.operation_id]);
+      const requestHash=hash({actor:actor.userId,body:{...body,name,academic_year:academicYear,semester,mode},action:'create-round'});
+      const old=(await db.query('SELECT * FROM coordinator_operations WHERE operation_id=$1',[body.operation_id])).rows[0];
+      if(old){
+        if(old.actor_id!==actor.userId || old.action!=='create-round' || old.request_hash!==requestHash)
+          throw new ConflictError('Operation ID ถูกใช้กับข้อมูลอื่นแล้ว','IDEMPOTENCY_KEY_REUSED');
+        await db.query('COMMIT');return {...old.result,idempotent_replay:true};
+      }
+      await this.scope(db,actor,body.template_cycle_id,true);
+      const other=(await db.query("SELECT id FROM selection_cohorts WHERE cycle_id=$1 AND status='ACTIVE' AND coordinator_id<>$2 LIMIT 1",[body.template_cycle_id,actor.userId])).rows.length;
+      if(other)throw new ForbiddenError('ต้องได้รับมอบหมายทั้งรอบต้นแบบจึงจะสร้างรอบใหม่ได้');
+      const fnReady=(await db.query("SELECT to_regprocedure('public.create_coordinator_round(uuid,uuid,uuid,text,integer,integer,timestamp with time zone,timestamp with time zone)') IS NOT NULL AS ready")).rows[0]?.ready===true;
+      if(!fnReady)throw new ServiceUnavailableError('ต้องอัปเกรดระบบสร้างรอบรับสมัครก่อนใช้งาน','CREATE_ROUND_UPGRADE_REQUIRED');
+      const hasControls=await intakeControl.ready(db);
+      if(!hasControls && intakeData.mode!=='SCHEDULED')
+        throw new ServiceUnavailableError('ต้องอัปเกรดระบบควบคุมการรับสมัครก่อนใช้โหมดนี้','INTAKE_CONTROL_UPGRADE_REQUIRED');
+      const newCycleId=randomUUID();
+      const created=(await db.query('SELECT * FROM public.create_coordinator_round($1,$2,$3,$4,$5,$6,$7,$8)',
+        [actor.userId,body.template_cycle_id,newCycleId,name,academicYear,semester,intakeData.opens_at,intakeData.closes_at])).rows[0];
+      if(intakeData.mode!=='CLOSED' && created.intake_control_created){
+        await db.query(`UPDATE phase1_intake_controls SET mode=$2,opens_at=$3,closes_at=$4,version=version+1,updated_by=$5,operation_id=$6
+          WHERE cycle_id=$1`,[newCycleId,intakeData.mode,intakeData.opens_at,intakeData.closes_at,actor.userId,body.operation_id]);
+      }
+      const result={id:newCycleId,cycle_id:newCycleId,name:created.name,academic_year:created.academic_year,semester:created.semester,
+        status:created.status,mode:intakeData.mode,opens_at:intakeData.opens_at,closes_at:intakeData.closes_at,
+        cohorts_cloned:created.cohorts_cloned,routes_cloned:created.routes_cloned,policies_cloned:created.policies_cloned,
+        intake_control_created:created.intake_control_created};
+      await db.query('INSERT INTO coordinator_operations(operation_id,actor_id,action,resource_id,request_hash,result) VALUES($1,$2,$3,$4,$5,$6)',
+        [body.operation_id,actor.userId,'create-round',newCycleId,requestHash,JSON.stringify(result)]);
+      await db.query('COMMIT');return result;
+    }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{db.release();}
   }
 }
 module.exports={CoordinatorWorkspaceService,track,panelKey};

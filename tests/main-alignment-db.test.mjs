@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createDisposablePublicDatabase } from './helpers/disposable-public-database.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID as id} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -13,18 +14,18 @@ test('main alignment: migration upgrade, runtime ACL, schedule consistency and o
   {skip:!url && !process.env.CI},async t=>{
     const target=new URL(url);assert.ok(['localhost','127.0.0.1'].includes(target.hostname));
     assert.match(target.pathname,/_test$/);assert.equal(process.env.NODE_ENV,'test');assert.notEqual(url,process.env.DATABASE_URL);
-    const admin=new pg.Pool({connectionString:url}),schemas=[],pools=[];
+    const admin=new pg.Pool({connectionString:url}),databases=[],pools=[];
     const role='align_runtime_'+id().replaceAll('-','');let runtime;
     const logger={log(){},error(){}};
     try {
       const rows=readReviewedMigrations();let db;
       for(const mode of ['fresh','upgrade','delivery-upgrade'])await t.test(mode+' migration history is repeatable, concurrent and preserves data',async()=>{
-        const schema='align_'+id().replaceAll('-','');schemas.push(schema);await admin.query(`CREATE SCHEMA ${schema}`);
-        const pool=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public`});pools.push(pool);
+        const database=await createDisposablePublicDatabase(admin,target,'main_alignment');databases.push(database);
+        const pool=new pg.Pool({connectionString:database.connectionString});pools.push(pool);
         let retained,oldCycle;
         if(mode!=='fresh'){
           await pool.query('CREATE TABLE schema_migrations(version text PRIMARY KEY,checksum text NOT NULL)');
-          for(const row of rows.filter(x=>mode==='upgrade'?x.name<'014_':!x.name.startsWith('014_'))){
+          for(const row of rows.filter(x=>mode==='upgrade'?x.name<'014_':x.name<'025_' && !x.name.startsWith('014_'))){
             await pool.query(row.sql);await pool.query('INSERT INTO schema_migrations VALUES($1,$2)',[row.name,row.checksum]);
           }
           retained=id();await pool.query("INSERT INTO users(id,role) VALUES($1,'COORDINATOR')",[retained]);
@@ -46,12 +47,11 @@ test('main alignment: migration upgrade, runtime ACL, schedule consistency and o
         }
         if(mode==='fresh')db=pool;
       });
-      const schema=schemas[0];await admin.query(`CREATE ROLE ${role} NOLOGIN`);
+      await admin.query(`CREATE ROLE ${role} NOLOGIN`);
       const grants=readFileSync(new URL('../src/db/operations/v3-runtime-grants.sql',import.meta.url),'utf8')
-        .replace(/^\\set[^\n]*\n/m,'').replaceAll('public.',schema+'.').replaceAll('SCHEMA public','SCHEMA '+schema)
-        .replaceAll("'public'","'"+schema+"'").replaceAll('coed_app',role);
+        .replace(/^\\set[^\n]*\n/m,'').replaceAll('coed_app',role);
       await db.query(grants);await db.query(grants);
-      runtime=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public -c role=${role}`});
+      runtime=new pg.Pool({connectionString:db.options.connectionString,options:`-c role=${role}`});
       const coord=id(),other=id(),members=[id(),id(),id()],studentUser=id(),otherUser=id(),sid=id(),otherSid=id(),cycle=id(),cohort=id();
       for(const [uid,r] of [[coord,'COORDINATOR'],[other,'COORDINATOR'],[studentUser,'STUDENT'],[otherUser,'STUDENT'],...members.map(x=>[x,'COMMITTEE'])])
         await db.query('INSERT INTO users(id,role) VALUES($1,$2)',[uid,r]);
@@ -128,7 +128,7 @@ test('main alignment: migration upgrade, runtime ACL, schedule consistency and o
       });
     } finally {
       await runtime?.end();for(const pool of pools)await pool.end();
-      for(const schema of schemas){assert.match(schema,/^align_[a-f0-9]{32}$/);await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);}
+      for(const database of databases)await database.drop();
       assert.match(role,/^align_runtime_[a-f0-9]{32}$/);await admin.query(`DROP ROLE IF EXISTS ${role}`);await admin.end();
     }
   });

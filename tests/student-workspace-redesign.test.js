@@ -122,7 +122,8 @@ test('profile matches the approved sections without inventing faculty/English na
   expect(root.querySelectorAll('h1')).toHaveLength(1);expect(root.querySelector('h1').textContent).toBe('ข้อมูลของฉัน');
   expect(root.querySelector('.student-identity').textContent).toContain('หลักสูตร 66');
   expect(root.querySelector('.student-profile-grid').textContent).toContain('contact@example.invalid');
-  expect(root.textContent).toContain('ใบรับรองความประพฤติ');expect(root.textContent).not.toContain('คณะวิทยาศาสตร์');
+  expect(root.textContent).toContain('CV');expect(root.textContent).toContain('Transcript');expect(root.textContent).toContain('รูปถ่ายนักศึกษา');
+  expect(root.textContent).not.toContain('ใบรับรองความประพฤติ');expect(root.textContent).not.toContain('คณะวิทยาศาสตร์');
   root.querySelector('.student-contact-edit').click();
   expect(document.activeElement.id).toBe('student-contact_email');
   expect(root.querySelector('#student-institutional_email')).toBeNull();

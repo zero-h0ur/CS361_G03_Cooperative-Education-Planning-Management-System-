@@ -29,10 +29,11 @@ test('TU Student to Cognito Coordinator: real HTTP, isolated PostgreSQL and leas
   assert.equal(process.env.NODE_ENV,'test');
   const observed=process.env.TU_DELIVERY_TEST_BASELINE==='observed-current';
   const schema=(observed?'present_':'tu_delivery_')+id().replaceAll('-',''),role='tu_runtime_'+id().replaceAll('-','');
+  const tempUrl=new URL(url);tempUrl.pathname='/'+schema;
   const admin=new pg.Pool({connectionString:url});let db,runtime,server,connection;
   try {
-    await admin.query(`CREATE SCHEMA ${schema}`);db=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public`});
     if(observed){
+      await admin.query(`CREATE SCHEMA ${schema}`);db=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public`});
       assert.equal(target.port,'55440');assert.equal(target.pathname,'/coed_present_test');
       assert.equal(process.env.PRESENT_SCHEMA_DISPOSABLE,'true');
       await admin.query('CREATE EXTENSION IF NOT EXISTS btree_gist');
@@ -42,14 +43,16 @@ test('TU Student to Cognito Coordinator: real HTTP, isolated PostgreSQL and leas
         await upgradeObservedSchema({client:bootstrap,profile:PROFILE,expectedDatabase:'coed_present_test',expectedSchema:schema,mode:'apply',maintenanceApproved:true});
       }finally{bootstrap.release();}
     }else{
+      await admin.query(`CREATE DATABASE ${schema}`);
+      db=new pg.Pool({connectionString:tempUrl.toString()});db.on('error',()=>{});
       for(const migration of readReviewedMigrations())await db.query(migration.sql);
       await db.query('CREATE TABLE schema_migrations(version text PRIMARY KEY,checksum text NOT NULL)');
     }
     await admin.query(`CREATE ROLE ${role} NOLOGIN`);
-    const grants=readFileSync(new URL('../src/db/operations/v3-runtime-grants.sql',import.meta.url),'utf8').replace(/^\\set[^\n]*\n/m,'')
-      .replaceAll('public.',schema+'.').replaceAll('SCHEMA public','SCHEMA '+schema).replaceAll("'public'","'"+schema+"'").replaceAll('coed_app',role);
+    let grants=readFileSync(new URL('../src/db/operations/v3-runtime-grants.sql',import.meta.url),'utf8').replace(/^\\set[^\n]*\n/m,'').replaceAll('coed_app',role);
+    if(observed)grants=grants.replaceAll('public.',schema+'.').replaceAll('SCHEMA public','SCHEMA '+schema).replaceAll("'public'","'"+schema+"'");
     await db.query(grants);
-    runtime=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public -c role=${role}`});
+    runtime=observed?new pg.Pool({connectionString:url,options:`-c search_path=${schema},public -c role=${role}`}):new pg.Pool({connectionString:tempUrl.toString(),options:`-c role=${role}`});runtime.on('error',()=>{});
     await t.test('runtime schema and privileges match the selected migration lineage',async()=>{
       assert.equal((await runtime.query('SELECT current_user AS role')).rows[0].role,role);
       assert.equal((await db.query("SELECT to_regclass(current_schema() || '.phase1_academic_reviews') IS NOT NULL AS ready")).rows[0].ready,!observed);
@@ -168,18 +171,19 @@ test('TU Student to Cognito Coordinator: real HTTP, isolated PostgreSQL and leas
         assert.deepEqual((await db.query('SELECT * FROM phase1_operations ORDER BY operation_id')).rows,operations);
       }finally{if(previous===undefined)delete process.env.COED_API_MAINTENANCE;else process.env.COED_API_MAINTENANCE=previous;}
     });
-    const payload={academic_criteria_acknowledgement:faculty.ID,curriculum:'66',gpax:'3.12',declared_group_gpa:'2.8',gpax_reporting_term:'2/2568',name_prefix:'Mx',thai_full_name:'นักศึกษาสมมติ',english_full_name:'Synthetic Student',institutional_email:'test@example.invalid',contact_email:'contact@example.invalid',contact_address:'Synthetic address',contact_phone:'0000000000',major_group:'CIS',guardian_name:'Synthetic parent',guardian_relationship:'Parent',guardian_phone:'0000000000',guardian_address:'Synthetic address',interested_position_codes:['FRONTEND'],skills_detail:'Free text\nTesting',selected_courses:{alternative:'CS213'},course_attempts:form.GROUPS['66'].map(g=>({code:g[0],attempt:1,points:'3'})),additional_studies:{CS180:'ENROLLED',CS262:'STUDIED'},acknowledgements:Object.fromEntries(form.ACKNOWLEDGEMENTS.map(k=>[k,true]))};
+    const payload={academic_criteria_acknowledgement:faculty.ID,curriculum:'66',gpax:'3.12',declared_group_gpa:'2.8',gpax_reporting_term:'2/2568',name_prefix:'นาย',thai_full_name:'นักศึกษา สมมติ',english_full_name:'Synthetic Student',institutional_email:'test@example.invalid',contact_email:'contact@example.invalid',contact_address:'Synthetic address',contact_phone:'0000000000',major_group:'CIS',guardian_name:'ผู้ปกครอง สมมติ',guardian_relationship:'มารดา',guardian_phone:'0000000000',guardian_address:'Synthetic address',interested_position_codes:['FRONTEND'],skills_detail:'Free text\nTesting',selected_courses:{alternative:'CS213'},course_attempts:form.GROUPS['66'].map(g=>({code:g[0],attempt:1,points:'3'})),additional_studies:{CS180:'ENROLLED',CS262:'STUDIED'},acknowledgements:Object.fromEntries(form.ACKNOWLEDGEMENTS.map(k=>[k,true]))};
+    const docFilename=kind=>kind==='photo'?`${number}.png`:kind==='resume'?`CV-${number}.pdf`:`Transcript-${number}.pdf`;
     app=await request(`${proxy}/${app.id}`,{method:'PATCH',token,body:{...cmd(app.version),expected_policy_id:policy,payload}});
     const pdf=Buffer.from('%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF\n'),png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
-    await t.test('all four actual uploads complete through the TU bridge',async()=>{
-      for(const kind of ['resume','transcript','conduct','photo']) {
+    await t.test('all three required actual uploads complete through the TU bridge',async()=>{
+      for(const kind of ['resume','transcript','photo']) {
         const bytes=kind==='photo'?png:pdf;
-        const ticket=await request(`${proxy}/${app.id}/uploads`,{method:'POST',token,body:{...cmd(app.version),kind,filename:kind+(kind==='photo'?'.png':'.pdf'),content_type:kind==='photo'?'image/png':'application/pdf',byte_size:bytes.length,checksum:createHash('sha256').update(bytes).digest('hex')}});
+        const ticket=await request(`${proxy}/${app.id}/uploads`,{method:'POST',token,body:{...cmd(app.version),kind,filename:docFilename(kind),content_type:kind==='photo'?'image/png':'application/pdf',byte_size:bytes.length,checksum:createHash('sha256').update(bytes).digest('hex')}});
         assert.ok(ticket.upload.url.startsWith('/api/tu-proxy/'));
         await request(ticket.upload.url,{method:'PUT',token,bytes});
         app=await request(`${proxy}/${app.id}/uploads/${ticket.ticket_id}/complete`,{method:'POST',token,body:cmd(app.version)});
       }
-      assert.equal(app.documents.length,4);assert.equal(final.size,4);
+      assert.equal(app.documents.length,3);assert.equal(final.size,3);
     });
     await t.test('receiver unavailable blocks Submit, not Draft persistence or academic result',async()=>{
       await db.query("UPDATE users SET account_status='DISABLED',version=version+1 WHERE id=$1",[coord]);
@@ -268,9 +272,9 @@ test('TU Student to Cognito Coordinator: real HTTP, isolated PostgreSQL and leas
       await db.query('INSERT INTO phase1_policies(id,cycle_id,curriculum,version,source_year,source,verified,synthetic,data) SELECT $1,$2,curriculum,version,source_year,source,verified,synthetic,data FROM phase1_policies WHERE id=$3',[criteria,round,policy]);
       let race=await request(proxy,{method:'POST',token,body:{operation_id:id(),cycle_id:round}});
       race=await request(`${proxy}/${race.id}`,{method:'PATCH',token,body:{...cmd(race.version),expected_policy_id:criteria,payload}});
-      for(const kind of ['resume','transcript','conduct','photo']) {
+      for(const kind of ['resume','transcript','photo']) {
         const bytes=kind==='photo'?png:pdf;
-        const ticket=await request(`${proxy}/${race.id}/uploads`,{method:'POST',token,body:{...cmd(race.version),kind,filename:kind+(kind==='photo'?'.png':'.pdf'),content_type:kind==='photo'?'image/png':'application/pdf',byte_size:bytes.length,checksum:createHash('sha256').update(bytes).digest('hex')}});
+        const ticket=await request(`${proxy}/${race.id}/uploads`,{method:'POST',token,body:{...cmd(race.version),kind,filename:docFilename(kind),content_type:kind==='photo'?'image/png':'application/pdf',byte_size:bytes.length,checksum:createHash('sha256').update(bytes).digest('hex')}});
         await request(ticket.upload.url,{method:'PUT',token,bytes});
         race=await request(`${proxy}/${race.id}/uploads/${ticket.ticket_id}/complete`,{method:'POST',token,body:cmd(race.version)});
       }
@@ -297,7 +301,8 @@ test('TU Student to Cognito Coordinator: real HTTP, isolated PostgreSQL and leas
       assert.equal(receipt.coordinator_id_at_send,outsider);
     });
   } finally {
-    if(server)await new Promise(resolve=>server.close(resolve));connection?.release();await runtime?.end();await db?.end();
-    await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);await admin.query(`DROP ROLE IF EXISTS ${role}`);await admin.end();
+    if(server){server.closeAllConnections?.();await new Promise(resolve=>server.close(resolve));}connection?.release();await runtime?.end();await db?.end();
+    if(observed)await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);else await admin.query(`DROP DATABASE IF EXISTS ${schema} WITH (FORCE)`);
+    await admin.query(`DROP ROLE IF EXISTS ${role}`);await admin.end();
   }
 });

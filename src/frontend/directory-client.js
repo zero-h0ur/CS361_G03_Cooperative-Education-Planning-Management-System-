@@ -1,10 +1,11 @@
-export function createDirectoryClient({ apiBaseUrl, getAccessToken, fetchImpl = fetch } = {}) {
+export function createDirectoryClient({ apiBaseUrl, getAccessToken, isTuAuth = () => false, fetchImpl = fetch } = {}) {
   const base = new URL(apiBaseUrl);
   if (base.protocol !== 'https:' && base.hostname !== 'localhost') throw new Error('Invalid API origin.');
   if (base.username || base.password || base.search || base.hash || base.pathname !== '/') throw new Error('Invalid API origin.');
   let signedOut = false;
-  async function read(path, { signal, token } = {}) {
-    const response = await fetchImpl(base.origin + path, { signal, credentials: 'omit', redirect: 'error',
+  async function read(path, { signal, token, viaTuProxy = false } = {}) {
+    const prefix = viaTuProxy ? '/api/tu-proxy' : '';
+    const response = await fetchImpl(base.origin + prefix + path, { signal, credentials: 'omit', redirect: 'error',
       headers: { Accept: 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) } });
     if (!response.ok) { const error = new Error('Directory request failed.'); error.status = response.status; throw error; }
     return response.json();
@@ -17,6 +18,7 @@ export function createDirectoryClient({ apiBaseUrl, getAccessToken, fetchImpl = 
     invalidate() { signedOut = true; },
     async list(filters = {}, { signal } = {}) {
       const token = await accessToken();
+      const viaTuProxy = Boolean(isTuAuth?.());
       const query = new URLSearchParams();
       for (const key of ['q', 'location', 'page', 'pageSize']) if (filters[key]) query.set(key, String(filters[key]));
       if (token) for (const key of ['role', 'duration', 'recruitingOnly']) {
@@ -24,7 +26,7 @@ export function createDirectoryClient({ apiBaseUrl, getAccessToken, fetchImpl = 
       }
       if (token) {
         try {
-          const result = await read('/api/v3/directory/companies?' + query, { token, signal });
+          const result = await read('/api/v3/directory/companies?' + query, { token, signal, viaTuProxy });
           if (signedOut) throw new Error('Session ended.');
           return result;
         } catch (error) {
@@ -37,9 +39,10 @@ export function createDirectoryClient({ apiBaseUrl, getAccessToken, fetchImpl = 
     },
     async detail(id, { signal } = {}) {
       const token = await accessToken();
+      const viaTuProxy = Boolean(isTuAuth?.());
       if (token) {
         try {
-          const result = await read('/api/v3/directory/companies/' + encodeURIComponent(id), { token, signal });
+          const result = await read('/api/v3/directory/companies/' + encodeURIComponent(id), { token, signal, viaTuProxy });
           if (signedOut) throw new Error('Session ended.');
           return result;
         } catch (error) {

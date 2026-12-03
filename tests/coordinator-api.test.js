@@ -4,7 +4,7 @@ const {randomUUID}=require('node:crypto');
 const issuer='https://issuer.example.invalid/coordinator',clientId='test-coordinator-client';
 function setup(role='COORDINATOR') {
   const userId=randomUUID(),pool={query:jest.fn(async()=>({rows:[{user_id:userId,role,account_status:'ACTIVE',link_status:'ACTIVE',active_link_count:1}]}))};
-  const service=Object.fromEntries(['options','list','detail','tracking','review','confirmAcademics','getSchedule','saveSchedule','saveReviewSchedule'].map(k=>[k,jest.fn(async()=>({ok:true}))]));
+  const service=Object.fromEntries(['options','list','detail','tracking','review','confirmAcademics','getSchedule','saveSchedule','saveReviewSchedule','createRound'].map(k=>[k,jest.fn(async()=>({ok:true}))]));
   const handler=createLambdaHandler({coordinatorWorkspaceService:service,authOptions:{pool,
     tokenValidator:new TokenValidator({expectedIssuer:issuer,expectedClientId:clientId}),identityResolver:new IdentityResolver({pool})}});
   const event=(path,method='GET',authenticated=true)=>({rawPath:path,rawQueryString:'',body:method==='POST'?'{}':undefined,
@@ -53,4 +53,36 @@ test('review-only route authenticates before parsing and forwards only to its de
  expect(service.saveSchedule).not.toHaveBeenCalled();
  const anonymous=event(path,'POST',false);anonymous.body='{';expect((await handler(anonymous)).statusCode).toBe(401);
  const query=event(path,'POST');query.rawQueryString='role=ADMIN';expect((await handler(query)).statusCode).toBe(400);
+});
+
+test('create-round route uses trusted Coordinator identity and refuses non-Coordinators and anonymous callers',async()=>{
+ const {handler,event,service,userId}=setup(),path='/api/v4/coordinator/rounds';
+ const post=event(path,'POST');
+ post.body=JSON.stringify({operation_id:randomUUID(),template_cycle_id:randomUUID(),name:'CO-ED 2569/2',academic_year:2569,semester:2,mode:'MANUAL_OPEN'});
+ expect((await handler(post)).statusCode).toBe(200);
+ expect(service.createRound).toHaveBeenCalledWith(expect.objectContaining({userId,role:'COORDINATOR'}),JSON.parse(post.body));
+ const student=setup('STUDENT');expect((await student.handler(student.event(path,'POST'))).statusCode).toBe(403);expect(student.service.createRound).not.toHaveBeenCalled();
+ const anonymous=event(path,'POST',false);anonymous.body='{';expect((await handler(anonymous)).statusCode).toBe(401);
+});
+
+test('createRound fails closed with INTAKE_CONTROL_UPGRADE_REQUIRED when schema lacks phase1_intake_controls and mode is CLOSED',async()=>{
+ const {CoordinatorWorkspaceService}=require('../src/api/services/coordinator-workspace-service');
+ const userId=randomUUID(),templateId=randomUUID();
+ const client={
+  query:jest.fn(async sql=>{
+   if(sql.includes('FROM coordinator_operations'))return {rows:[]};
+   if(sql.includes('FROM users'))return {rows:[{id:userId}]};
+   if(sql.includes('FROM selection_cohorts c JOIN rounds'))return {rows:[{id:randomUUID(),cycle_id:templateId,coordinator_id:userId,cycle_name:'2569/1',cycle_status:'OPEN'}]};
+   if(sql.includes('coordinator_id<>$2'))return {rows:[]};
+   if(sql.includes('to_regprocedure'))return {rows:[{ready:true}]};
+   if(sql.includes('phase1_intake_controls'))return {rows:[{ready:false}]};
+   return {rows:[]};
+  }),
+  release:jest.fn()
+ };
+ const svc=new CoordinatorWorkspaceService({pool:{connect:async()=>client}});
+ await expect(svc.createRound({isAuthenticated:true,userId,role:'COORDINATOR',accountStatus:'ACTIVE'},
+  {operation_id:randomUUID(),template_cycle_id:templateId,name:'CO-ED 2569/2',academic_year:2569,semester:2,mode:'CLOSED'}))
+  .rejects.toMatchObject({statusCode:503,code:'INTAKE_CONTROL_UPGRADE_REQUIRED'});
+ expect(client.query.mock.calls.some(([sql])=>String(sql).includes('SELECT * FROM public.create_coordinator_round('))).toBe(false);
 });

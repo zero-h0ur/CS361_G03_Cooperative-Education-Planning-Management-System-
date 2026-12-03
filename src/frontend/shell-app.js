@@ -472,9 +472,9 @@ function createDefaultPlaceholder(route) {
   return placeholder;
 }
 
-function createProtectedLayout({ role, route, onLogout, bodyNode }) {
+function createProtectedLayout({ role, route, onLogout, bodyNode, studentName = null }) {
   if(role==='COORDINATOR')return createCoordinatorLayout({route,onLogout,bodyNode});
-  if (['STUDENT','COMMITTEE'].includes(role)) return createStudentLayout({role, route, onLogout, bodyNode });
+  if (['STUDENT','COMMITTEE'].includes(role)) return createStudentLayout({role, route, onLogout, bodyNode, studentName });
   const layout = element('div', 'protected-shell');
   if (role === 'STUDENT') layout.classList.add('protected-shell--student');
   const campusTheme = ['STUDENT', 'STAFF', 'ADVISOR', 'ADMIN', 'COORDINATOR', 'COMMITTEE'].includes(role);
@@ -557,7 +557,7 @@ function createCoordinatorLayout({route,onLogout,bodyNode}) {
   layout.append(skip,top,main,element('footer','coord-footer','CO-ED · ระบบข้อมูลสหกิจศึกษา'));return {layout,main};
 }
 
-function createStudentLayout({ role='STUDENT', route, onLogout, bodyNode }) {
+function createStudentLayout({ role='STUDENT', route, onLogout, bodyNode, studentName = null }) {
   const layout = element('div', 'protected-shell protected-shell--student student-portal');
   const main = element('main', 'shell-content');
   main.id = 'shell-main-content';
@@ -577,12 +577,16 @@ function createStudentLayout({ role='STUDENT', route, onLogout, bodyNode }) {
     directory.prepend(createWorkspaceIcon('building'));
     navigation.append(directory);
   }
+  const defaultLabel = role === 'COMMITTEE' ? 'บัญชีกรรมการ' : 'บัญชีนักศึกษา';
+  const accountLabel = role === 'STUDENT' && typeof studentName === 'string' && studentName.trim()
+    ? studentName.trim()
+    : defaultLabel;
   const account = element('details', 'student-account');
   const summary = element('summary');
   const avatar = element('span', 'student-account__avatar', role==='COMMITTEE'?'กก':'นศ');
   avatar.setAttribute('aria-hidden', 'true');
-  summary.append(avatar, element('span', 'student-account__label', role==='COMMITTEE'?'บัญชีกรรมการ':'บัญชีนักศึกษา'));
-  summary.setAttribute('aria-label', role==='COMMITTEE'?'บัญชีกรรมการและออกจากระบบ':'บัญชีนักศึกษาและออกจากระบบ');
+  summary.append(avatar, element('span', 'student-account__label', accountLabel));
+  summary.setAttribute('aria-label', `${accountLabel}และออกจากระบบ`);
   const actions = element('div', 'student-account__actions');
   const logout = createActionButton('ออกจากระบบ', onLogout, true);
   logout.prepend(createWorkspaceIcon('logout'));
@@ -659,7 +663,61 @@ export function createShellApp({
   let currentRole = null;
   // UI-only review capability from /api/v3/me; the backend re-checks every command
   let currentCanReviewPlan = false;
+  let currentStudentName = null;
+  let pendingBootstrapProfile = null;
   let destroyed = false;
+
+  function syncStudentAccountHeader(scopeRoot = root) {
+    if (currentRole !== 'STUDENT' || !scopeRoot?.querySelector) return;
+    const account = scopeRoot.querySelector('.student-account');
+    if (!account) return;
+    const accountLabel = currentStudentName || 'บัญชีนักศึกษา';
+    const labelEl = account.querySelector('.student-account__label');
+    if (labelEl) labelEl.textContent = accountLabel;
+    account.querySelector('summary')?.setAttribute('aria-label', `${accountLabel}และออกจากระบบ`);
+  }
+
+  function applyResolvedStudentProfile(profile, activeAtStart, signal) {
+    if (
+      destroyed ||
+      signal?.aborted ||
+      activeController !== activeAtStart ||
+      currentRole !== 'STUDENT'
+    ) {
+      return;
+    }
+    const nextName = typeof profile?.full_name === 'string' ? profile.full_name.trim() : '';
+    if (nextName && nextName !== currentStudentName) {
+      currentStudentName = nextName;
+      syncStudentAccountHeader(root);
+    }
+  }
+
+  const trackedStudentProfileClient = typeof studentProfileClient?.getOwnProfile === 'function'
+    ? {
+        ...studentProfileClient,
+        async getOwnProfile(options) {
+          const activeAtStart = activeController;
+          if (pendingBootstrapProfile) {
+            const prefetched = pendingBootstrapProfile;
+            pendingBootstrapProfile = null;
+            try {
+              const profile = await prefetched;
+              if (options?.signal?.aborted) {
+                throw new DOMException('Aborted', 'AbortError');
+              }
+              applyResolvedStudentProfile(profile, activeAtStart, options?.signal);
+              return profile;
+            } catch (err) {
+              if (err?.name === 'AbortError') throw err;
+            }
+          }
+          const profile = await studentProfileClient.getOwnProfile(options);
+          applyResolvedStudentProfile(profile, activeAtStart, options?.signal);
+          return profile;
+        }
+      }
+    : studentProfileClient;
   let unsubscribeLogout = null;
   let studentRouteTransition = null;
   let routeLeaveGuard = null;
@@ -695,6 +753,8 @@ export function createShellApp({
     abortRouteWork();
     currentRole = null;
     currentCanReviewPlan = false;
+    currentStudentName = null;
+    pendingBootstrapProfile = null;
     if (rememberRoute) safelyRememberReturnRoute(storage, location.hash);
 
     const backLink = createSignInBackLink({ location, history });
@@ -755,6 +815,8 @@ export function createShellApp({
     abortRouteWork();
     currentRole = null;
     currentCanReviewPlan = false;
+    currentStudentName = null;
+    pendingBootstrapProfile = null;
     Promise.resolve(invalidateLocalSession()).catch(() => {});
     safelyRememberReturnRoute(storage, location.hash);
     const publicDirectory = element('a', 'shell-button shell-button--secondary', 'ดูรายชื่อสถานประกอบการ');
@@ -824,6 +886,8 @@ export function createShellApp({
     abortRouteWork();
     currentRole = null;
     currentCanReviewPlan = false;
+    currentStudentName = null;
+    pendingBootstrapProfile = null;
     safelyClearReturnRoute(storage);
     renderLoading('กำลังออกจากระบบ');
     try {
@@ -870,7 +934,7 @@ export function createShellApp({
     }
 
     if(role==='STUDENT' && (route.hash==='#/student/application' || route.params?.applicationId) && applicationClient) {
-      return renderApplicationWorkspace({client:applicationClient,applicationId:route.params?.applicationId,signal,
+      return renderApplicationWorkspace({client:applicationClient,workflowClient,applicationId:route.params?.applicationId,signal,
         onNavigate:navigateToAllowlistedRoute,onSessionExpired:handleSessionExpired,setLeaveGuard:guard=>{routeLeaveGuard=guard;}});
     }
     if(role==='COMMITTEE' && workflowClient) return renderCommitteeWorkspace({client:workflowClient,signal,onSessionExpired:handleSessionExpired,onAccessDenied:message=>renderForbidden(message)});
@@ -885,11 +949,11 @@ export function createShellApp({
     }
 
     if (role === 'STUDENT' && route.hash === '#/student/profile' && studentProfileClient) {
-      if(applicationClient)return renderStudentProfile({profileClient:studentProfileClient,applicationClient,workflowClient,signal,
+      if(applicationClient)return renderStudentProfile({profileClient:trackedStudentProfileClient,applicationClient,workflowClient,signal,
         onNavigate:navigateToAllowlistedRoute,onSessionExpired:handleSessionExpired,onAccessDenied:message=>renderForbidden(message),
         setLeaveGuard:guard=>{routeLeaveGuard=guard;}});
       const profile = renderStudentDashboardView({
-        profileClient: studentProfileClient,
+        profileClient: trackedStudentProfileClient,
         applicationHref: applicationClient ? '#/student/application' : null,
         signal,
         onSessionExpired: handleSessionExpired,
@@ -1024,7 +1088,8 @@ export function createShellApp({
       role: currentRole,
       route,
       onLogout: handleLogout,
-      bodyNode: customBody
+      bodyNode: customBody,
+      studentName: currentRole === 'STUDENT' ? currentStudentName : null
     });
     const studentPages = ['#/student/profile', '#/student/plan', '#/student/application'];
     const isStudentPage=hash=>studentPages.includes(getRoute(hash)?.navHash || hash);
@@ -1053,6 +1118,7 @@ export function createShellApp({
           if (active) link.setAttribute('aria-current', 'page');
           else link.removeAttribute('aria-current');
         }
+        syncStudentAccountHeader(existingLayout);
         existingMain.focus({ preventScroll: true });
       } else {
         replaceRoot(root, layout);
@@ -1114,6 +1180,8 @@ export function createShellApp({
     activeController = controller;
     currentRole = null;
     currentCanReviewPlan = false;
+    currentStudentName = null;
+    pendingBootstrapProfile = null;
     renderLoading();
 
     try {
@@ -1125,6 +1193,15 @@ export function createShellApp({
       currentRole = session.role;
       currentCanReviewPlan = session.role === 'STAFF' && session.canReviewPlan === true;
       selectInitialRoute();
+      const profileRouteUsesOwnFetch = typeof renderRouteContent !== 'function' && renderedHash === '#/student/profile';
+      if (currentRole === 'STUDENT' && typeof studentProfileClient?.getOwnProfile === 'function' && !currentStudentName && !profileRouteUsesOwnFetch) {
+        const prefetched = Promise.resolve(studentProfileClient.getOwnProfile({ signal: controller.signal }));
+        pendingBootstrapProfile = prefetched;
+        prefetched.then(
+          (profile) => applyResolvedStudentProfile(profile, controller, controller.signal),
+          () => { if (pendingBootstrapProfile === prefetched) pendingBootstrapProfile = null; }
+        );
+      }
     } catch (error) {
       scrubAuthCallbackUrl(location, history);
       if (destroyed || controller.signal.aborted || activeController !== controller || error?.name === 'AbortError') {
@@ -1157,7 +1234,7 @@ export function createShellApp({
   };
   const handlePageHide = () => {
     activeController?.abort(); abortRouteWork(); currentRole = null;
-    currentCanReviewPlan = false; renderLoading();
+    currentCanReviewPlan = false; currentStudentName = null; pendingBootstrapProfile = null; renderLoading();
   };
   const handlePageShow = (event) => { if (event.persisted) bootstrap(); };
 

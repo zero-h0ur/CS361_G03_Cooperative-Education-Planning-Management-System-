@@ -14,7 +14,24 @@ test('manual mode needs no artificial date, confirms the exact round, then shows
  root.querySelector('form').dispatchEvent(new Event('submit',{cancelable:true}));expect(request).toHaveBeenCalledTimes(1);
  expect(root.querySelector('dialog strong').textContent).toBe('รอบทดสอบเฉพาะบัญชี');button(root,'ยืนยันเปลี่ยนการรับสมัคร').click();await flush();
  const sent=request.mock.calls[1][1].body;expect(sent.mode).toBe('MANUAL_OPEN');expect(sent.opens_at).toBeUndefined();expect(sent.closes_at).toBeUndefined();
- expect(root.textContent).toContain('เปิดรับจนกว่าจะสั่งปิด');expect(root.textContent).toContain('ไม่กำหนดวันสิ้นสุด');expect(root.textContent).toContain('รุ่น 2');expect(panel.isDirty()).toBe(false);
+ expect(root.textContent).toContain('เปิดรับจนกว่าจะสั่งปิด');expect(root.textContent).toContain('ไม่กำหนดวันสิ้นสุด');expect(root.textContent).toContain('ล่าสุด · ');expect(root.textContent).toContain('ปิดรับสมัคร → เปิดรับจนกว่าจะสั่งปิด');expect(root.textContent).not.toContain('รุ่น 2');expect(root.querySelector('ol')).toBeNull();expect(panel.isDirty()).toBe(false);
+});
+test('history formats repeated scheduled updates cleanly without numbering or version labels, tagging only the latest entry',async()=>{
+ const request=jest.fn(async()=>data({
+  control:{mode:'SCHEDULED',version:4,is_open:true,opens_at:'2026-12-03T08:56:00Z',closes_at:'2026-12-10T16:59:00Z'},
+  history:[
+   {created_at:'2026-12-03T08:56:00Z',previous_mode:'SCHEDULED',mode:'SCHEDULED',version:4},
+   {created_at:'2026-12-03T08:54:00Z',previous_mode:'SCHEDULED',mode:'SCHEDULED',version:3},
+   {created_at:'2026-12-03T08:54:00Z',previous_mode:'CLOSED',mode:'SCHEDULED',version:2}
+  ]
+ }));
+ const {element:root}=await setup(request);
+ const items=[...root.querySelectorAll('.coord-intake-history-list li')].map(li=>li.textContent);
+ expect(items).toHaveLength(3);
+ expect(items[0]).toMatch(/^ล่าสุด · .* · ปรับช่วงวัน–เวลาอัตโนมัติ$/);
+ expect(items[1]).not.toMatch(/^ล่าสุด/);expect(items[1]).toContain('ปรับช่วงวัน–เวลาอัตโนมัติ');
+ expect(items[2]).not.toMatch(/^ล่าสุด/);expect(items[2]).toContain('ปิดรับสมัคร → กำหนดวัน–เวลาอัตโนมัติ');
+ expect(root.textContent).not.toContain('รุ่น');
 });
 test('scheduled invalid ordering is blocked; uncertain failure retains times and retries same operation',async()=>{
  const request=jest.fn(async(_path,options)=>{if(options?.method==='POST')throw new Error('Network result unknown');return data();});

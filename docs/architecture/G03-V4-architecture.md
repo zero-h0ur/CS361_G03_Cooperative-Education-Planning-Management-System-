@@ -105,8 +105,8 @@ These are **not** one automatically applied `001–022` chain:
 
 | Path | Baseline/purpose | Rule |
 | --- | --- | --- |
-| `src/db/migrations/` | Reviewed fresh/workspace lineage: 001–014, 017, 023 and 024 (17 files) | Immutable LF bytes/allowlist in `reviewed-migrations.mjs`; fresh/workspace entry points |
-| `src/db/upgrades/` | Observed RDS lineage: 018 delivery, 019 onboarding, 020 issuer alignment, 021 pending intake, 022 controls, 023 academic review and 024 review window | Through 024 verified by the Nov 10 Apply; separate catalog/history/hash/approval gates |
+| `src/db/migrations/` | Reviewed fresh/workspace lineage: 001–014, 017, and 023–025 (18 files) | Immutable LF bytes/allowlist in `reviewed-migrations.mjs`; fresh/workspace entry points |
+| `src/db/upgrades/` | Observed RDS lineage: 018 delivery, 019 onboarding, 020 issuer alignment, 021 pending intake, 022 controls, 023 academic review, 024 review window and 025 result publication | Through 024 verified by the Nov 10 Apply; 025 exercised in disposable PostgreSQL; separate catalog/history/hash/approval gates |
 | `src/db/proposals/phase1_intake_controls.sql` | Review copy of 022 | Not a third migration or separate Apply |
 
 Original live `014_phase1_review_handoff.sql` and `015_phase1_schedule_audit_integrity.sql` were unavailable. Same-numbered workspace files are not replacements. Preserve their observed history/checksums; do not claim the originals were recovered. Later upgrades use the observed catalog as baseline, trial rollback, preservation checks and append-only history. This cannot prove every action an unavailable historical SQL ever performed.
@@ -127,6 +127,8 @@ Principal records: `users`, `students`, `external_identity_links`, `tu_student_r
 Historical [V3 architecture](G03-V3-architecture.md) and diagrams remain available; they do not include this complete TU/onboarding/intake path.
 
 ## Coordinator result-read extension
+
+The later Phase 1 publication change materializes the immutable Committee outcomes only when the assigned Coordinator publishes them. Migration 025 adds a table-owner trigger while retaining the runtime role's column-only response updates. The application, Committee event, publication and later confirmation or expiry can be traced without converting legacy plans. The fresh and observed 025 paths preserve existing business rows at upgrade time; the observed version requires the recorded 024 owner gate. See the [publication contract](../api/v4-coordinator-results.md#phase-1-publication-and-response--source-for-144-and-145).
 
 The existing tracking GET returns a separate panel-wide dashboard and minimal confirmed result roster. A read-only repeatable-read snapshot joins the saved Committee applicant/version set and selected IDs to the same authorized retained records; filters/pagination still apply only to the forwarded application list. Pending/inconsistent/shared-scope results remain unknown. This source extension was introduced on Nov 10 and deployed in API15/Amplify38 on Nov 11. See [D12](../decisions/v4-tu-intake-boundaries.md#d12-read-the-committees-confirmed-result-without-repeating-its-decision-workflow), [contract](../api/v4-coordinator-results.md), [local verification](../operations/coordinator-results-verification.md) and [release evidence](../operations/coordinator-review-results-release.md).
 

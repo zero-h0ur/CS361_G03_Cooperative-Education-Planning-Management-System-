@@ -1,14 +1,19 @@
+import form from '../../shared/application-form.js';
+const {validateDocumentFilename}=form;
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 export class ApplicationError extends Error {
   constructor(code,message,details=[]) {super(message);this.code=code;this.details=details;}
 }
-export const FILE_KINDS=Object.freeze({resume:'Resume',transcript:'Transcript',conduct:'ใบรับรองความประพฤติ',photo:'รูปนักศึกษา'});
-export function validateApplicationFile(kind,file) {
+export const FILE_KINDS=Object.freeze({photo:'รูปนักศึกษา',transcript:'Transcript',resume:'CV'});
+export const ALL_FILE_KINDS=Object.freeze({...FILE_KINDS,conduct:'ใบรับรองความประพฤติ'});
+export function validateApplicationFile(kind,file,studentNumber='') {
   const photo=kind==='photo',max=(photo?5:10)*1024*1024;
   if(!Object.hasOwn(FILE_KINDS,kind) || !file || !Number.isInteger(file.size) || file.size<1 || file.size>max)
     throw new ApplicationError('FILE_INVALID',`ไฟล์ต้องไม่ว่าง และไม่เกิน ${photo?5:10} MiB`);
   const valid=photo?/\.(?:jpe?g|png)$/i.test(file.name) && ['image/jpeg','image/png'].includes(file.type):/\.pdf$/i.test(file.name) && file.type==='application/pdf';
   if(!valid)throw new ApplicationError('FILE_INVALID',photo?'ใช้ไฟล์ JPG หรือ PNG เท่านั้น':'ใช้ไฟล์ PDF เท่านั้น');
+  const nameCheck=validateDocumentFilename(kind,file.name,studentNumber);
+  if(!nameCheck.valid)throw new ApplicationError('FILE_INVALID',`ชื่อไฟล์ไม่ถูกต้อง กรุณาตั้งชื่อเป็น ${nameCheck.expected}`);
 }
 export function createApplicationClient({apiBaseUrl,getAccessToken,fetchImpl=globalThis.fetch,currentOrigin=globalThis.location?.origin,cryptoImpl=globalThis.crypto}={}) {
   const uploads=new Map(); // In-memory retry state only; never persisted in browser storage.
@@ -54,8 +59,8 @@ export function createApplicationClient({apiBaseUrl,getAccessToken,fetchImpl=glo
     save:(appId,body,{signal}={})=>request(path(appId),'PATCH',body,signal),
     readiness:(appId,{signal}={})=>request(path(appId)+'/readiness','GET',null,signal),
     submit:(appId,body,{signal}={})=>request(path(appId)+'/submit','POST',body,signal),
-    async upload(appId,kind,file,{version,operationId,completeOperationId,signal,onPhase=()=>{}}={}) {
-      validateApplicationFile(kind,file);onPhase('กำลังตรวจไฟล์');
+    async upload(appId,kind,file,{version,operationId,completeOperationId,studentNumber='',signal,onPhase=()=>{}}={}) {
+      validateApplicationFile(kind,file,studentNumber);onPhase('กำลังตรวจไฟล์');
       const bytes=await file.arrayBuffer(),sum=await cryptoImpl.subtle.digest('SHA-256',bytes);
       const checksum=Array.from(new Uint8Array(sum),b=>b.toString(16).padStart(2,'0')).join('');
       const signature=JSON.stringify({appId,version,kind,name:file.name,size:file.size,checksum,completeOperationId});

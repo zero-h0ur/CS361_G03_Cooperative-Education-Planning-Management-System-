@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createDisposablePublicDatabase } from './helpers/disposable-public-database.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
@@ -130,20 +131,16 @@ test('Coordinator and three independent Committee opinions on isolated PostgreSQ
  {skip:!process.env.CO_ED_SELECTION_TEST_DATABASE_URL},async t=>{
   const url=new URL(process.env.CO_ED_SELECTION_TEST_DATABASE_URL);
   assert.ok(['127.0.0.1','localhost'].includes(url.hostname));assert.equal(url.pathname,'/coed_selection_test');
-  const admin=new Pool({connectionString:url.href}),schema='sel_'+randomUUID().replaceAll('-','');
-  const runtime='sel_role_'+randomUUID().replaceAll('-','');let pool;
+  const admin=new Pool({connectionString:url.href});
+  const runtime='sel_role_'+randomUUID().replaceAll('-','');let database,pool;
   try{
-    await admin.query(`CREATE SCHEMA "${schema}"`);
-    const c=await admin.connect();
-    try{
-      await c.query(`SET search_path TO "${schema}",public`);
-      await c.query('CREATE TABLE schema_migrations(version text PRIMARY KEY,checksum char(64))');
-      for(const file of (await readdir(new URL('../src/db/migrations/',import.meta.url))).filter(n=>n.endsWith('.sql')).sort()){
-        const sql=await readFile(new URL('../src/db/migrations/'+file,import.meta.url),'utf8');
-        await c.query(sql);await c.query('INSERT INTO schema_migrations VALUES($1,$2)',[file,createHash('sha256').update(sql).digest('hex')]);
-      }
-    }finally{await c.query('RESET search_path');c.release();}
-    pool=new Pool({connectionString:url.href,options:`-c search_path=${schema},public`,max:8});
+    database=await createDisposablePublicDatabase(admin,url,'selection');
+    pool=new Pool({connectionString:database.connectionString,max:8});
+    await pool.query('CREATE TABLE schema_migrations(version text PRIMARY KEY,checksum char(64))');
+    for(const file of (await readdir(new URL('../src/db/migrations/',import.meta.url))).filter(n=>n.endsWith('.sql')).sort()){
+      const sql=await readFile(new URL('../src/db/migrations/'+file,import.meta.url),'utf8');
+      await pool.query(sql);await pool.query('INSERT INTO schema_migrations VALUES($1,$2)',[file,createHash('sha256').update(sql).digest('hex')]);
+    }
     const q=(sql,params=[])=>pool.query(sql,params);
     const student=randomUUID(),otherStudent=randomUUID(),coordinator=randomUUID(),outsider=randomUUID(),staff=randomUUID();
     const reviewers=Array.from({length:4},()=>randomUUID()),cycle=randomUUID(),profile=randomUUID(),otherProfile=randomUUID(),plan=randomUUID(),cohort=randomUUID();
@@ -235,7 +232,7 @@ test('Coordinator and three independent Committee opinions on isolated PostgreSQ
     await t.test('runtime cannot change panel membership, identity roles or overwrite immutable opinions',async()=>{
       await admin.query(`CREATE ROLE "${runtime}" NOLOGIN`);
       let policy=await readFile(new URL('../src/db/operations/v3-runtime-grants.sql',import.meta.url),'utf8');
-      policy=policy.replace(/^\\set[^\n]*\n/m,'').replaceAll('public.',`"${schema}".`).replaceAll('SCHEMA public',`SCHEMA "${schema}"`).replaceAll('coed_app',runtime);
+      policy=policy.replace(/^\\set[^\n]*\n/m,'').replaceAll('coed_app',runtime);
       await q(policy);
       const client=await pool.connect();
       try{
@@ -247,7 +244,7 @@ test('Coordinator and three independent Committee opinions on isolated PostgreSQ
       }finally{client.release();}
       await assert.rejects(q('UPDATE selection_opinions SET selected=NOT selected'),e=>e.code==='55000');
       assert.equal((await q('SELECT count(*)::int AS n FROM selection_opinions')).rows[0].n,3);
-      const limited=new Pool({connectionString:url.href,options:`-c role=${runtime} -c search_path=${schema},public`,max:3});
+      const limited=new Pool({connectionString:database.connectionString,options:`-c role=${runtime}`,max:3});
       try{
         const limitedService=new SelectionService({pool:limited}),secondPlan=randomUUID();
         await q(`INSERT INTO plans(id,student_id,cycle_id,company_id,position_id,status,version,project_title,source,visibility,data_status)
@@ -260,7 +257,7 @@ test('Coordinator and three independent Committee opinions on isolated PostgreSQ
     });
   }finally{
     if(pool)await pool.end();
-    await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await database?.drop();
     const exists=(await admin.query('SELECT 1 FROM pg_roles WHERE rolname=$1',[runtime])).rowCount;
     if(exists)await admin.query(`DROP ROLE "${runtime}"`);
     await admin.end();

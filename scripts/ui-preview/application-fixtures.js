@@ -27,20 +27,20 @@ export function createApplicationPreview({scenario='application-pending'}={}) {
   const cycle='14100000-0000-4000-8000-000000000002',otherCycle='14100000-0000-4000-8000-000000000003';
   const verified=scenario!=='application-pending';
   const curriculum=scenario==='application-61'?'61':'66';
-  const official={student_id:'14100000-0000-4000-8000-000000000004',full_name:'ณัฐวดี ศิริกุล (ข้อมูลสมมติ)',student_number:curriculum==='61'?'6409612345':'6609612345',institutional_email:'nattawadee.s@example.invalid',
+  const official={student_id:'14100000-0000-4000-8000-000000000004',full_name:'ณัฐวดี ศิริกุล',student_number:curriculum==='61'?'6409612345':'6609612345',institutional_email:'nattawadee.s@example.invalid',
     department:'ภาควิชาวิทยาการคอมพิวเตอร์',program:'วิทยาศาสตรบัณฑิต',major:'วิทยาการคอมพิวเตอร์',curriculum,entry_year:curriculum==='61'?2564:2566,academic_verified:true};
   const policy={id:'14100000-0000-4000-8000-000000000005',version:1,curriculum,source_year:2568,source:'เกณฑ์และหน่วยกิตสมมติสำหรับ Preview เท่านั้น',verified,synthetic:true,
     data:{credits:verified?Object.fromEntries(GROUPS[curriculum].flat().map(c=>[c,'3'])):{},repeat_rule:verified?'LATEST':null,alternative_rule:'STUDENT_SELECTED'}};
-  const data={curriculum,gpax:'3.24',declared_group_gpa:'3.00',gpax_reporting_term:'ภาคฤดูร้อน 3/2568 (ข้อมูลสมมติ)',major_group:'ACS',
-    name_prefix:'นางสาว',thai_full_name:'ณัฐวดี ศิริกุล (ข้อมูลสมมติ)',english_full_name:'Nattawadee Sirikul (Fictional)',contact_email:'student-contact@example.invalid',
-    contact_address:'99/1 ถนนตัวอย่าง ตำบลคลองหนึ่ง อำเภอคลองหลวง ปทุมธานี 12120 (สมมติ)',contact_phone:'0000000000',
-    guardian_name:'วิภา ศิริกุล (สมมติ)',guardian_relationship:'มารดา',guardian_address:'99/1 ถนนตัวอย่าง ปทุมธานี (สมมติ)',guardian_phone:'0000000000',
+  const data={curriculum,gpax:'3.24',declared_group_gpa:'3.00',gpax_reporting_term:'3/2568',major_group:'ACS',
+    name_prefix:'นางสาว',thai_full_name:'ณัฐวดี ศิริกุล',english_full_name:'Nattawadee Sirikul',contact_email:'student-contact@example.invalid',
+    contact_address:'99/1 หมู่ 18 ถนนพหลโยธิน ตำบลคลองหนึ่ง อำเภอคลองหลวง จังหวัดปทุมธานี 12120',contact_phone:'0000000000',
+    guardian_name:'วิภา ศิริกุล',guardian_relationship:'มารดา',guardian_address:'99/2 หมู่ 18 ถนนพหลโยธิน ตำบลคลองหนึ่ง อำเภอคลองหลวง จังหวัดปทุมธานี 12120',guardian_phone:'0000000000',
     interested_position_codes:['FRONTEND','SOFTWARE','OTHER'],interested_position_other:'Accessibility engineer (ตัวอย่างสมมติ)',
     skills_detail:'ภาษาโปรแกรม: JavaScript, TypeScript, Python\nFrameworks: Vue, Express\nเครื่องมือ: Git, Docker, PostgreSQL\nทักษะ: ออกแบบหน้าจอที่เข้าถึงได้ ทดสอบซอฟต์แวร์ และทำงานร่วมกับทีม (ข้อมูลสมมติ)',
     course_attempts:GROUPS[curriculum].map(g=>({code:g[0],attempt:1,points:'3.00'})),selected_courses:{alternative:'CS213'},
     additional_studies:curriculum==='61'?{CS384:'STUDIED',CS266:'ENROLLED'}:{CS180:'STUDIED',CS262:'ENROLLED'},
     acknowledgements:Object.fromEntries(form.ACKNOWLEDGEMENTS.map(key=>[key,true]))};
-  const docs=Object.entries({resume:`CV-${official.student_number}.pdf`,transcript:`${official.student_number}.pdf`,conduct:`conduct-${official.student_number}.pdf`,photo:`${official.student_number}.png`}).map(([kind,filename],i)=>({
+  const docs=Object.entries({resume:`CV-${official.student_number}.pdf`,transcript:`Transcript-${official.student_number}.pdf`,photo:`${official.student_number}.png`}).map(([kind,filename],i)=>({
     id:`14100000-0000-4000-8000-00000000001${i}`,kind,filename,byte_size:2048,content_type:kind==='photo'?'image/png':'application/pdf',checksum:'a'.repeat(64)}));
   let apps=[{id:APPLICATION_PREVIEW_ID,cycle_id:cycle,student_id:official.student_id,cycle_name:'รอบ 1/2569 · ข้อมูลสมมติ',form_version:form.FORM_VERSION,status:scenario==='application-submitted'?'SUBMITTED':'DRAFT',version:1,payload:data,official,policy,
     documents:scenario==='application-pending'?[]:docs,submitted_at:scenario==='application-submitted'?new Date().toISOString():null,preview:true}];

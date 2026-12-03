@@ -56,7 +56,7 @@ test('Coordinator colors isolate a gray-white canvas and visible green read-only
 });
 test('missing documents, grades, and declarations are explicit and never fabricated',async()=>{
   const {root}=await setup({scenario:'missing-data'});expect(root.querySelector('[data-panel=grades]').textContent).toContain('—');
-  const docs=root.querySelector('[data-panel=documents]');expect(docs.querySelectorAll('.coord-badge--returned')).toHaveLength(2);expect(docs.querySelectorAll('button:disabled')).toHaveLength(4);
+  const docs=root.querySelector('[data-panel=documents]');expect(docs.querySelectorAll('tbody tr')).toHaveLength(3);expect(docs.querySelectorAll('.coord-badge--returned')).toHaveLength(1);expect(docs.querySelectorAll('button:disabled')).toHaveLength(2);
   expect(root.querySelectorAll('.coord-declarations input:not(:checked)')).toHaveLength(1);
 });
 test('whitespace-only searches are cleared before requesting the API',async()=>{
@@ -128,7 +128,7 @@ describe('Coordinator named document downloads',()=>{
     if(revokeDescriptor)Object.defineProperty(URL,'revokeObjectURL',revokeDescriptor);else delete URL.revokeObjectURL;});
   const withDoc=(kind,filename,content_type)=>request=>async(path,options)=>{const data=await request(path,options);
     if(data.documents)data.documents=data.documents.map(doc=>doc.kind===kind?{...doc,filename,content_type}:doc);return data;};
-  test.each([['resume','Resume / CV','Resume final.pdf','application/pdf'],['transcript','Transcript','ผลการเรียน 2569.pdf','application/pdf'],
+  test.each([['resume','CV','Resume final.pdf','application/pdf'],['transcript','Transcript','ผลการเรียน 2569.pdf','application/pdf'],
     ['photo','รูปถ่ายนักศึกษา','รูปนักศึกษา.jpg','image/jpeg'],['photo','รูปถ่ายนักศึกษา','student photo.PNG','image/png'],
     ['conduct','ใบรับรองความประพฤติ','ใบรับรอง "ฉบับจริง".pdf','application/pdf']])('downloads %s with its original name/extension and restores a safe preview MIME',async(kind,label,name,type)=>{
     const download=jest.fn(async()=>new Blob(['synthetic bytes'],{type:'application/octet-stream'}));
@@ -144,14 +144,14 @@ describe('Coordinator named document downloads',()=>{
     const download=jest.fn(async()=>new Blob(['synthetic']));
     const denied=await setup({applicationClient:{download},wrap:request=>async(path,options)=>{const data=await request(path,options);if(data.documents)data.access={can_download:false};return data;}});
     find(denied.root,'เอกสารแนบ').click();expect(denied.root.querySelectorAll('[data-panel=documents] button:disabled')).toHaveLength(8);expect(download).not.toHaveBeenCalled();
-    const {root}=await setup({applicationClient:{download},wrap:withDoc('resume','original.pdf','text/html')});find(root,'เอกสารแนบ').click();find(root,'เปิดดู Resume / CV').click();await flush();
+    const {root}=await setup({applicationClient:{download},wrap:withDoc('resume','original.pdf','text/html')});find(root,'เอกสารแนบ').click();find(root,'เปิดดู CV').click();await flush();
     expect(clicks.at(-1).name).toBe('original.pdf');expect(URL.createObjectURL.mock.calls[0][0].type).toBe('application/octet-stream');expect(root.querySelector('.coord-feedback a[target]')).toBeNull();
   });
   test('failed or aborted document requests never start a download',async()=>{
     let resolve;const download=jest.fn().mockRejectedValueOnce(new Error('DOWNLOAD_FAILED')).mockImplementationOnce(()=>new Promise(r=>{resolve=r;}));
-    const {root}=await setup({applicationClient:{download}});find(root,'เอกสารแนบ').click();find(root,'ดาวน์โหลด Resume / CV').click();await flush();
+    const {root}=await setup({applicationClient:{download}});find(root,'เอกสารแนบ').click();find(root,'ดาวน์โหลด CV').click();await flush();
     expect(root.textContent).toContain('DOWNLOAD_FAILED');expect(clicks).toHaveLength(0);
-    find(root,'ดาวน์โหลด Resume / CV').click();controller.abort();resolve(new Blob(['synthetic']));await flush();
+    find(root,'ดาวน์โหลด CV').click();controller.abort();resolve(new Blob(['synthetic']));await flush();
     expect(clicks).toHaveLength(0);expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 });
@@ -229,6 +229,21 @@ test('results dashboard shows saved winners/losers separately, independent of fo
  find(updated,'ดูใบสมัคร').click();await flush();expect(root.querySelector('dialog').textContent).toContain('นักศึกษาตัวอย่าง 02');
  expect(request.mock.calls.some(([,o])=>o?.method==='POST')).toBe(false);
 });
+test('Coordinator verifies dates and explicitly publishes the tracked round in Bangkok time',async()=>{
+ const calls=[];let announced;
+ const {root}=await setup({page:'tracking',scenario:'results-complete',wrap:request=>async(path,options)=>{
+   if(path.endsWith('/announce')){calls.push({path,...options});announced='2026-12-02T11:00:00Z';return {announced_at:announced};}
+   if(path.startsWith('/api/v4/cycles/')&&path.endsWith('/schedule'))return {version:4,publication_ready:true,application_window:{is_open:false}};
+   const data=await request(path,options);return path.includes('/tracking?')?{...data,announced_at:announced}:data;
+ }});
+ find(root,'ประกาศผลให้นักศึกษา').click();await flush();
+ const dialog=root.querySelector('dialog');const [opens,closes]=dialog.querySelectorAll('input');
+ opens.value='2026-12-02T19:00';closes.value='2026-12-03T19:00';
+ expect(calls).toHaveLength(0);
+ find(dialog,'ยืนยันประกาศผล').click();await flush();
+ expect(calls).toHaveLength(1);expect(calls[0].body).toMatchObject({expected_version:4,confirmation_opens_at:'2026-12-02T19:00:00+07:00',confirmation_closes_at:'2026-12-03T19:00:00+07:00'});
+ expect(root.querySelector('.coord-tracking-actions').textContent).toContain('ประกาศผลแล้ว');
+});
 test.each(['results-pending','results-incomplete','results-scoped'])('%s never labels current applicants as rejected or leaks a result roster',async scenario=>{
  const {root}=await setup({page:'tracking',scenario}),dashboard=root.querySelector('.coord-results-dashboard');
  expect(dashboard.querySelectorAll('tbody tr')).toHaveLength(0);expect([...dashboard.querySelectorAll('.coord-result-metrics dd')].slice(2).map(n=>n.textContent)).toEqual(['—','—']);
@@ -252,4 +267,59 @@ test('result refresh failure clears stale dashboard, allows retry, and does not 
 test('shared Coordinator table captions remain semantic without occupying the mobile card layout',()=>{
  const css=require('node:fs').readFileSync(require('node:path').join(__dirname,'../src/frontend/coordinator/workspace.css'),'utf8');
  expect(css).toMatch(/\.coord-table > caption\.shell-sr-only\s*\{[^}]*clip-path:inset\(50%\)/);
+});
+
+test('schedule page allows Coordinator to create a new round, retries safely with same operation_id, selects the created round, and re-enables header controls',async()=>{
+ let fail=true;const captured=[];const newId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ const {root}=await setup({page:'schedule',wrap:req=>async(path,options)=>{
+  if(path.endsWith('/rounds') && options?.method==='POST'){
+   captured.push(options.body);
+   if(fail)throw new Error('Network timeout');
+   return {id:newId,cycle_id:newId,name:options.body.name,academic_year:options.body.academic_year,semester:options.body.semester,status:'OPEN',mode:options.body.mode};
+  }
+  return req(path,options);
+ }});
+ const openBtn=find(root,'+ เพิ่มรอบรับสมัครใหม่');expect(openBtn).not.toBeNull();openBtn.click();
+ const modal=root.querySelector('dialog');expect(modal).not.toBeNull();
+ const nameInput=modal.querySelector('input[type=text]');nameInput.value='CO-ED 2569/2 · รอบรับสมัครสหกิจศึกษา';
+ const form=modal.querySelector('form');
+ form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await flush();
+ expect(nameInput.value).toBe('CO-ED 2569/2 · รอบรับสมัครสหกิจศึกษา');expect(modal.textContent).toContain('ข้อมูลที่กรอกยังอยู่');
+ fail=false;form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await flush();
+ expect(root.querySelector('dialog')).toBeNull();
+ expect(captured).toHaveLength(2);expect(captured[0].operation_id).toBe(captured[1].operation_id);
+ const picker=root.querySelector('.coord-cycle');
+ expect(picker.value).toBe(newId);
+ expect(picker.disabled).toBe(false);
+ expect(find(root,'+ เพิ่มรอบรับสมัครใหม่').disabled).toBe(false);
+ expect(root.textContent).toContain('สร้างรอบรับสมัครใหม่แล้ว: CO-ED 2569/2 · รอบรับสมัครสหกิจศึกษา');
+});
+
+test('schedule overview and intake reference fields stay synced with top intake-control updates',async()=>{
+ let intakeState={mode:'SCHEDULED',version:2,is_open:true,opens_at:'2026-12-03T08:00:00Z',closes_at:'2026-12-10T16:00:00Z'};
+ const {root}=await setup({page:'schedule',wrap:req=>async(path,options)=>{
+  if(path.includes('/intake/')){
+   if(options?.method==='POST'){
+    intakeState={mode:options.body.mode,version:3,is_open:true,opens_at:options.body.opens_at,closes_at:options.body.closes_at};
+   }
+   return {cycle_id:'c1',cycle_name:'รอบ 2569/1',can_control:true,control:intakeState,history:[]};
+  }
+  const res=await req(path,options);
+  if(path.includes('/schedules/'))return {...res,can_edit:false,can_edit_review:true,intake:intakeState};
+  return res;
+ }});
+ const overview=root.querySelector('.coord-schedule-overview');
+ expect(overview.textContent).not.toContain('ใช้สถานะรับสมัครจากแผงด้านบน');
+ expect(overview.textContent).toContain('15:00');
+ const intakeForm=root.querySelector('.coord-intake-form');
+ const [openInp,closeInp]=intakeForm.querySelectorAll('input[type=datetime-local]');
+ openInp.value='2026-12-05T10:30';closeInp.value='2026-12-15T18:00';
+ openInp.dispatchEvent(new Event('input',{bubbles:true}));closeInp.dispatchEvent(new Event('input',{bubbles:true}));
+ intakeForm.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+ find(root.querySelector('dialog'),'ยืนยันเปลี่ยนการรับสมัคร').click();await flush();
+ expect(overview.textContent).toContain('10:30');expect(overview.textContent).toContain('18:00');
+ expect(root.querySelector('[data-schedule-field=opens_at][type=date]').value).toBe('2026-12-05');
+ expect(root.querySelector('[data-schedule-field=opens_at][type=time]').value).toBe('10:30');
+ expect(root.querySelector('[data-schedule-field=closes_at][type=date]').value).toBe('2026-12-15');
+ expect(root.querySelector('[data-schedule-field=closes_at][type=time]').value).toBe('18:00');
 });

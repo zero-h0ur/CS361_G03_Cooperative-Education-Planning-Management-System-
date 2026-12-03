@@ -10,10 +10,10 @@ const WINDOWS=[['ช่วงรับสมัคร','opens_at','เปิด�
 export function renderCoordinatorWorkspace({client,applicationClient,page='review',signal,onSessionExpired,onAccessDenied,setLeaveGuard}={}) {
   const root=el('div','coord-workspace');root.dataset.coordinatorPage='true';
   const content=el('div','coord-content'),status=el('p','coord-feedback');status.tabIndex=-1;status.setAttribute('role','status');
-  let cycleId='',cycles=[],pageNo=1,selectedId=null,activeTab='summary',detailToken=0,queryToken=0,busy=false,dirty=false,academicDirty=false,currentSchedule=null,scheduleAttempt=null;
+  let cycleId='',cycles=[],canCreateRound=false,pageNo=1,selectedId=null,activeTab='summary',detailToken=0,queryToken=0,busy=false,dirty=false,academicDirty=false,currentSchedule=null,scheduleAttempt=null;
   let filters={search:'',state:'',curriculum:'',program_type:'',sort:page==='tracking'?'core':'newest'},searchTimer,requestController;
   const attempts=new Map(),urls=new Set();
-  let intakePanel;
+  let intakePanel,syncIntakeDisplay=null;
   const hasChanges=()=>dirty || academicDirty || intakePanel?.isDirty();
   const canLeave=()=>!(hasChanges() || busy) || window.confirm(busy?'กำลังทำรายการ ผลอาจถูกบันทึกแล้ว ต้องการออกจากหน้านี้หรือไม่?':'มีข้อมูลที่แก้ไขและยังไม่บันทึก ต้องการทิ้งการแก้ไขหรือไม่?');setLeaveGuard?.(canLeave);
   const unload=e=>{if(hasChanges()||busy){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',unload);
@@ -21,10 +21,15 @@ export function renderCoordinatorWorkspace({client,applicationClient,page='revie
   const stopped=()=>signal?.aborted;
   function failure(error){if(stopped()||error.name==='AbortError')return;if(error.status===401||error.code==='SESSION_EXPIRED'){onSessionExpired?.();return;}
     if(error.status===403||error.code==='ACCESS_DENIED'){onAccessDenied?.('ไม่มีสิทธิ์ทำรายการในขอบเขตนี้');return;}feedback(status,error.message || 'โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่',true);}
-  function header(){const meta=el('div','student-page-header__meta'),picker=el('select','coord-cycle');picker.setAttribute('aria-label','รอบรับสมัคร');
+  function header(){const meta=el('div','student-page-header__meta'+(page==='schedule' && canCreateRound?' coord-cycle-bar':'')),picker=el('select','coord-cycle');picker.setAttribute('aria-label','รอบรับสมัคร');
     for(const cycle of cycles)picker.append(new Option(cycle.name,cycle.id));picker.value=cycleId;picker.disabled=!cycles.length || busy;
     picker.addEventListener('change',()=>{if(busy){picker.value=cycleId;feedback(status,'กรุณารอทำรายการปัจจุบันให้เสร็จก่อนเปลี่ยนรอบ');return;}if(hasChanges()&&!canLeave()){picker.value=cycleId;return;}cycleId=picker.value;try{window.sessionStorage?.setItem('coed:coordinator:cycleId',cycleId);}catch{}dirty=false;academicDirty=false;pageNo=1;selectedId=null;scheduleAttempt=null;attempts.clear();drawHeader();load();});
-    meta.append(picker);return renderStudentPageHeader({title:PAGE[page][0],description:PAGE[page][1],meta});}
+    meta.append(picker);
+    if(page==='schedule' && canCreateRound){
+      const addBtn=button('+ เพิ่มรอบรับสมัครใหม่',()=>{if(busy)return;if(hasChanges()&&!canLeave())return;openCreateRoundModal();},{primary:true});
+      addBtn.classList.add('coord-create-round-btn');addBtn.disabled=busy;meta.append(addBtn);
+    }
+    return renderStudentPageHeader({title:PAGE[page][0],description:PAGE[page][1],meta});}
   const intakeHost=el('div','coord-content');
   let heading=header();root.append(heading,intakeHost,content);
   function drawHeader(){const next=header();heading.replaceWith(next);heading=next;}
@@ -111,12 +116,47 @@ export function renderCoordinatorWorkspace({client,applicationClient,page='revie
       body.append(note(meeting.result?.status==='INCOMPLETE'?'ข้อมูลผลที่บันทึกไว้ไม่ตรงกับรายชื่อ กรุณาตรวจสอบก่อนใช้ผล':state?.finalized?`กรรมการยืนยันรายชื่อแล้ว ${state.selected?.length || 0} คน · ยังไม่ใช่การประกาศผล`:'ยังไม่มีการยืนยันรายชื่อคัดเลือก'),note('หน้านี้อ่านอย่างเดียว Coordinator ไม่แก้ผลคัดเลือกหรือข้อเสนอจำนวนรับ'));
     }if(!meetings.length)body.append(note('ยังไม่มีข้อมูลมติในขอบเขตที่ได้รับมอบหมาย'));dialog(root,'มติและจำนวนรับ',body,{signal});}
     function rowsForMeeting(p){const dl=el('dl','coord-meeting-counts');const items=p.total!==undefined?[['จำนวนรับนักศึกษาที่เสนอ',p.total],['เหตุผลที่เสนอ',p.reason]]:[['จำนวนรับภาคปกติ',p.normal],['จำนวนรับภาคพิเศษ',p.special],['เหตุผลที่เสนอ',p.reason]];for(const [label,value] of items){const item=el('div');item.append(el('dt','',label),el('dd','',text(value)));dl.append(item);}return dl;}
+    async function openPublication(){
+      const id=cycleId,endpoint=`/api/v4/cycles/${id}`;
+      const body=el('div'),notice=el('p','coord-feedback');
+      let saving=false;
+      const modal=dialog(root,'ประกาศผลให้นักศึกษา',body,{signal,canClose:()=>!saving});
+      body.append(notice);feedback(notice,'กำลังโหลดกำหนดการ…');
+      try {
+        const data=await client.request(`${endpoint}/schedule`,{signal});
+        if(stopped() || !modal.open)return;
+        if(data.announced_at){feedback(notice,`ประกาศผลแล้วเมื่อ ${date(data.announced_at,true)}`);return;}
+        if(!data.publication_ready){feedback(notice,'ระบบยังไม่พร้อมประกาศผล กรุณาตรวจการตั้งค่ารอบกับผู้ดูแลระบบ',true);return;}
+        if(data.application_window?.is_open){feedback(notice,'ปิดรับสมัครจากหน้ากำหนดการก่อนประกาศผล',true);return;}
+        feedback(notice,'กำหนดช่วงยืนยันสิทธิ์เป็นเวลาประเทศไทย แล้วตรวจทานก่อนประกาศ');
+        const opens=el('input'),closes=el('input');
+        opens.type=closes.type='datetime-local';opens.required=closes.required=true;
+        opens.value=bangkokInput(data.confirmation_window?.opens_at);
+        closes.value=bangkokInput(data.confirmation_window?.closes_at);
+        const publish=button('ยืนยันประกาศผล',async()=>{
+          if(saving || !opens.reportValidity() || !closes.reportValidity())return;
+          if(opens.value>=closes.value){feedback(notice,'เวลาหมดเขตต้องอยู่หลังเวลาเริ่มยืนยันสิทธิ์',true);return;}
+          saving=true;publish.disabled=true;opens.disabled=closes.disabled=true;
+          feedback(notice,'กำลังประกาศผล…');
+          try {
+            const values={expected_version:data.version,confirmation_opens_at:`${opens.value}:00+07:00`,confirmation_closes_at:`${closes.value}:00+07:00`};
+            await client.request(`${endpoint}/announce`,{method:'POST',body:attempt(`announce:${id}`,values),signal});
+            if(stopped())return;
+            feedback(status,'ประกาศผลให้นักศึกษาแล้ว');modal.close();await refresh();
+          }catch(error){if(!stopped())feedback(notice,error.message || 'ประกาศผลไม่สำเร็จ กรุณาลองอีกครั้ง',true);}
+          finally{saving=false;publish.disabled=false;opens.disabled=closes.disabled=false;}
+        },{primary:true});
+        body.append(field('เริ่มยืนยันสิทธิ์',opens),field('หมดเขตยืนยันสิทธิ์',closes),publish);
+      }catch(error){if(!stopped())feedback(notice,error.message || 'โหลดกำหนดการไม่สำเร็จ',true);}
+    }
     async function refresh(){const token=++queryToken;records.setAttribute('aria-busy','true');dashboardHost.setAttribute('aria-busy','true');
       try{const data=await request('/tracking?'+query());if(stopped()||token!==queryToken)return;
         dashboardHost.replaceChildren(renderResultsDashboard({dashboard:data.dashboard,meetings:data.meetings,onOpen:openResult,state:resultState}));
         forwardedTitle.textContent=`รายชื่อที่ส่งให้กรรมการ · ${data.total} รายการ`;intro.replaceChildren(el('h2','','ผลการพิจารณาจากกรรมการ'));const one=data.meetings?.length===1 && !data.meetings[0].scope_limited;
         intro.append(el('p','',one?'คณะกรรมการ 3 คน พิจารณาทั้งภาคปกติและภาคพิเศษ':'กรุณาตรวจการมอบหมายกรรมการของรอบนี้กับผู้ดูแลระบบ'));
-        actions.replaceChildren(button('ดูมติและจำนวนรับ',()=>meetingSummary(data.meetings || []),{primary:true,icon:'file'}),button('โหลดผลล่าสุด',refresh,{icon:'refresh'}),badge('PENDING',data.meetings?.some(m=>m.scope_limited)?'ตรวจสอบขอบเขตการมอบหมาย':data.meetings?.some(m=>m.result?.status==='INCOMPLETE')?'ตรวจสอบข้อมูลผลคัดเลือก':data.meetings?.length && data.meetings.every(m=>m.state?.finalized)?'ยืนยันรายชื่อแล้ว · รอประกาศผล':'รอมติที่ประชุม'));
+        const confirmed=Boolean(data.dashboard?.panels && data.dashboard.confirmed_panels===data.dashboard.panels);
+        actions.replaceChildren(button('ดูมติและจำนวนรับ',()=>meetingSummary(data.meetings || []),{primary:true,icon:'file'}),button('โหลดผลล่าสุด',refresh,{icon:'refresh'}),badge('PENDING',data.announced_at?'ประกาศผลแล้ว':data.meetings?.some(m=>m.scope_limited)?'ตรวจสอบขอบเขตการมอบหมาย':data.meetings?.some(m=>m.result?.status==='INCOMPLETE')?'ตรวจสอบข้อมูลผลคัดเลือก':confirmed?'ยืนยันรายชื่อแล้ว · รอประกาศผล':'รอมติที่ประชุม'));
+        if(confirmed && !data.announced_at)actions.append(button('ประกาศผลให้นักศึกษา',openPublication));
         records.replaceChildren();if(!data.applications.length){records.append(note('ยังไม่มีใบสมัครที่ส่งให้กรรมการตามตัวกรองนี้'));return;}
         const t=table(['ลำดับรายการ','นักศึกษา','ประเภทหลักสูตร','เฉลี่ยวิชาหลัก','GPAX','ดำเนินการ'],'รายชื่อที่ส่งให้กรรมการ เรียงตามตัวกรอง ไม่ใช่ผลคัดเลือก');
         data.applications.forEach((app,index)=>{const row=el('tr'),person=el('td');person.append(el('strong','',text(app.full_name)),el('small','coord-muted',text(app.student_number)));const action=el('td');
@@ -134,15 +174,23 @@ export function renderCoordinatorWorkspace({client,applicationClient,page='revie
     form.noValidate=true;layout.append(form,overview);content.append(layout);
     const editable=key=>Boolean(data.can_edit || reviewOnly && ['review_opens_at','review_closes_at'].includes(key));
     const value=key=>{const item=fields[key];return item?.date.value && item.time.value?`${item.date.value}T${item.time.value}:00+07:00`:null;};
+    const intakeSummary=intake=>{
+      if(!intake)return '—';
+      if(intake.mode==='SCHEDULED')return `${date(intake.opens_at,true)} – ${date(intake.closes_at,true)}`;
+      if(intake.mode==='MANUAL_OPEN')return `เปิดรับจนกว่าจะสั่งปิด (เปิดเมื่อ ${date(intake.opens_at,true)})`;
+      if(intake.mode==='CLOSED')return 'ปิดรับสมัคร';
+      return 'ยังไม่ได้จัดเตรียมรอบ';
+    };
     const preview=()=>{
       overview.replaceChildren(el('h2','','ภาพรวมกำหนดการ'),el('p','',data.cycle_name));if(dirty)overview.append(badge('PENDING','ค่าที่กำลังแก้ไข · ยังไม่บันทึก'));
-      for(const [title,start,,end] of WINDOWS){const item=el('section');item.append(el('h3','',title),el('p','',start==='opens_at'&&data.intake?'ใช้สถานะรับสมัครจากแผงด้านบน':date(value(start),true)+' – '+date(value(end),true)));
+      for(const [title,start,,end] of WINDOWS){const item=el('section');item.append(el('h3','',title),el('p','',start==='opens_at'&&data.intake?intakeSummary(data.intake):date(value(start),true)+' – '+date(value(end),true)));
         if(start==='review_opens_at' && (!data[start] || !data[end]))item.append(note('ยังไม่กำหนดช่วงพิจารณาใบสมัคร'));overview.append(item);}
       const deadline=el('section','coord-deadline');deadline.append(el('h3','','หมดเขตยืนยันสิทธิ์'),el('strong','',date(value('confirmation_closes_at'))),el('p','',value('confirmation_closes_at')?new Intl.DateTimeFormat('th-TH',{timeStyle:'short',timeZone:'Asia/Bangkok'}).format(new Date(value('confirmation_closes_at')))+' น.':'—'));overview.append(deadline);
     };
     for(const [title,start,startLabel,end,endLabel] of WINDOWS){const section=el('fieldset','coord-schedule-section');section.append(el('legend','',title));const pair=el('div','coord-schedule-pair');
       for(const [key,label] of [[start,startLabel],[end,endLabel]]){
-        const values=bangkokInput(data[key]).split('T'),d=el('input'),time=el('input'),error=el('p','coord-feedback coord-feedback--error');
+        const raw=(key==='opens_at'||key==='closes_at')&&data.intake?data.intake[key]:data[key];
+        const values=bangkokInput(raw).split('T'),d=el('input'),time=el('input'),error=el('p','coord-feedback coord-feedback--error');
         error.id='schedule-error-'+crypto.randomUUID();error.hidden=true;d.type='date';time.type='time';d.value=values[0] || '';time.value=values[1] || '';
         for(const input of [d,time]){input.required=editable(key);input.disabled=!editable(key);input.dataset.scheduleField=key;input.setAttribute('aria-describedby',error.id);
           input.addEventListener('input',()=>{dirty=true;scheduleAttempt=null;error.hidden=true;d.removeAttribute('aria-invalid');time.removeAttribute('aria-invalid');feedback(status,'มีข้อมูลที่แก้ไขและยังไม่บันทึก');preview();});}
@@ -161,6 +209,15 @@ export function renderCoordinatorWorkspace({client,applicationClient,page='revie
     const actions=el('div','coord-schedule-actions'),cancel=button('ยกเลิกการแก้ไข',()=>discard('ทิ้งการแก้กำหนดการ?',()=>{dirty=false;scheduleAttempt=null;schedulePage(currentSchedule);feedback(status,'ยกเลิกการแก้ไขแล้ว');})),save=button('บันทึกกำหนดการ',null,{primary:true,icon:'save'});
     save.type='submit';cancel.disabled=save.disabled=!canEdit;actions.append(cancel,save);form.append(actions);
     form.append(button('โหลดกำหนดการล่าสุด',()=>discard('โหลดกำหนดการล่าสุด?',()=>{dirty=false;scheduleAttempt=null;loadSchedule();})));preview();
+    syncIntakeDisplay=nextIntake=>{
+      data.intake=nextIntake;
+      for(const key of ['opens_at','closes_at']){
+        if(!fields[key] || editable(key))continue;
+        const parts=bangkokInput(nextIntake?.[key]).split('T');
+        fields[key].date.value=parts[0] || '';fields[key].time.value=parts[1] || '';
+      }
+      preview();
+    };
     function invalid(key,message,input=fields[key].date){const f=fields[key];f.error.textContent=message;f.error.hidden=false;input.setAttribute('aria-invalid','true');feedback(status,message,true);input.focus();}
     form.addEventListener('submit',async e=>{
       e.preventDefault();if(busy||!canEdit)return;
@@ -182,12 +239,68 @@ export function renderCoordinatorWorkspace({client,applicationClient,page='revie
       finally{busy=false;form.removeAttribute('aria-busy');if(!stopped())for(const [control,prior] of disabled)if(control.isConnected)control.disabled=prior;}
     });
   }
-  async function loadSchedule(){const token=++queryToken;content.replaceChildren(status,el('p','coord-loading','กำลังโหลดกำหนดการ…'));
-    if(intakePanel?.cycleId!==cycleId){intakePanel=renderIntakeControls({request,cycleId,signal,onBusy:value=>{busy=value;}});intakeHost.replaceChildren(intakePanel.element);}
+  function openCreateRoundModal(){
+    if(busy || !cycles.length)return;
+    const form=el('form','coord-return-form');
+    const nameInput=el('input');nameInput.type='text';nameInput.required=true;nameInput.maxLength=200;nameInput.placeholder='เช่น CO-ED 2569/2 · รอบรับสมัครสหกิจศึกษา';
+    const currentCycle=cycles.find(c=>c.id===cycleId) || cycles[0];
+    const defaultYear=Number(currentCycle?.academic_year) || (new Date().getFullYear()+543);
+    const yearInput=el('input');yearInput.type='number';yearInput.required=true;yearInput.min='2500';yearInput.max='2700';yearInput.value=String(defaultYear);
+    const semSelect=select('ภาคเรียน',[['1','ภาคเรียนที่ 1'],['2','ภาคเรียนที่ 2'],['3','ภาคฤดูร้อน (3)']],String(currentCycle?.semester===1?2:1));
+    const pair=el('div','coord-schedule-pair');pair.append(field('ปีการศึกษา (พ.ศ.)',yearInput),semSelect.element);
+    const templateSelect=select('คัดลอกโครงสร้างสิทธิ์และเกณฑ์จากรอบต้นแบบ',cycles.map(c=>[c.id,c.name]),currentCycle?.id || '');
+    const modeSelect=select('วิธีเปิดรับสมัครเริ่มต้น',[['CLOSED','ปิดรับสมัคร (เปิดภายหลังได้ทันที)'],['MANUAL_OPEN','เปิดรับจนกว่าจะสั่งปิด'],['SCHEDULED','กำหนดวัน–เวลาอัตโนมัติ (เวลาไทย UTC+7)']],'MANUAL_OPEN');
+    const range=el('div','coord-schedule-pair'),opensInput=el('input'),closesInput=el('input');
+    for(const inp of [opensInput,closesInput])inp.type='datetime-local';
+    range.append(field('เปิดรับ · วันเวลาไทย',opensInput),field('ปิดรับ · วันเวลาไทย',closesInput));
+    const updateRange=()=>{const scheduled=modeSelect.control.value==='SCHEDULED';range.hidden=!scheduled;opensInput.required=closesInput.required=scheduled;};
+    updateRange();
+    let pending=false,roundAttempt=null;
+    const resetAttempt=()=>{roundAttempt=null;};
+    for(const ctrl of [nameInput,yearInput,semSelect.control,templateSelect.control,modeSelect.control,opensInput,closesInput])ctrl.addEventListener('input',()=>{resetAttempt();updateRange();});
+    const message=el('p','coord-feedback');message.setAttribute('role','status');
+    const actions=el('div','coord-schedule-actions');actions.style.margin='4px 0 0';
+    const cancelBtn=button('ยกเลิก',()=>{if(!pending)modal.close();});
+    const submitBtn=button('สร้างรอบรับสมัครใหม่',null,{primary:true});submitBtn.type='submit';
+    actions.append(cancelBtn,submitBtn);
+    form.append(field('ชื่อรอบรับสมัคร',nameInput),pair,templateSelect.element,
+      note('ระบบจะคัดลอกผู้ประสานงาน กรรมการ 3 ท่าน เส้นทางนักศึกษา TU (ภาคปกติ/ภาคพิเศษ หลักสูตร 61/66) และเกณฑ์วิชาการที่ยืนยันแล้วจากรอบต้นแบบให้อัตโนมัติ โดยไม่กระทบข้อมูลใบสมัครเดิม'),
+      modeSelect.element,range,message,actions);
+    const modal=dialog(root,'สร้างรอบรับสมัครใหม่',form,{signal,canClose:()=>!pending});
+    modal.classList.add('coord-dialog--confirmation');
+    modal.addEventListener('cancel',e=>{if(pending)e.preventDefault();});
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();if(pending || !form.reportValidity())return;
+      const trimmed=nameInput.value.trim();if(!trimmed){feedback(message,'กรุณาระบุชื่อรอบรับสมัคร',true);nameInput.focus();return;}
+      const body={template_cycle_id:templateSelect.control.value,name:trimmed,academic_year:Number(yearInput.value),semester:Number(semSelect.control.value),mode:modeSelect.control.value};
+      if(body.mode==='SCHEDULED'){
+        body.opens_at=opensInput.value+':00+07:00';body.closes_at=closesInput.value+':00+07:00';
+        if(Date.parse(body.closes_at)<=Date.parse(body.opens_at)){feedback(message,'วันปิดรับต้องอยู่หลังวันเปิดรับ',true);closesInput.focus();return;}
+      }
+      roundAttempt ||= {...body,operation_id:crypto.randomUUID()};
+      pending=true;busy=true;for(const ctrl of form.querySelectorAll('input,select,button'))ctrl.disabled=true;
+      feedback(message,'กำลังสร้างรอบรับสมัครใหม่…');
+      try{
+        const created=await request('/rounds',{method:'POST',body:roundAttempt});if(stopped())return;
+        const nextCycle={id:created.id || created.cycle_id,name:created.name,academic_year:created.academic_year,semester:created.semester,status:created.status || 'OPEN'};
+        cycles=[nextCycle,...cycles.filter(c=>c.id!==nextCycle.id)];
+        cycleId=nextCycle.id;try{window.sessionStorage?.setItem('coed:coordinator:cycleId',cycleId);}catch{}
+        dirty=false;academicDirty=false;scheduleAttempt=null;intakePanel=null;
+        pending=false;busy=false;modal.close();drawHeader();load();
+        feedback(status,'สร้างรอบรับสมัครใหม่แล้ว: '+nextCycle.name);status.focus();
+      }catch(error){
+        if(!stopped()){feedback(message,(error.message || 'สร้างรอบไม่สำเร็จ')+' · ข้อมูลที่กรอกยังอยู่ สามารถลองอีกครั้งได้',true);message.tabIndex=-1;message.focus();
+          if(error.status===401)onSessionExpired?.();if(error.status===403)onAccessDenied?.('ไม่มีสิทธิ์ทำรายการในขอบเขตนี้');}
+      }finally{pending=false;busy=false;if(!stopped()&&modal.isConnected)for(const ctrl of form.querySelectorAll('input,select,button'))ctrl.disabled=false;}
+    });
+    nameInput.focus();
+  }
+  async function loadSchedule(){const token=++queryToken;syncIntakeDisplay=null;content.replaceChildren(status,el('p','coord-loading','กำลังโหลดกำหนดการ…'));
+    if(intakePanel?.cycleId!==cycleId){intakePanel=renderIntakeControls({request,cycleId,signal,onBusy:value=>{busy=value;},onSaved:saved=>{if(currentSchedule && saved?.control){currentSchedule={...currentSchedule,intake:saved.control};syncIntakeDisplay?.(saved.control);}}});intakeHost.replaceChildren(intakePanel.element);}
     try{const data=await request('/schedules/'+cycleId);if(stopped()||token!==queryToken)return;currentSchedule=data;schedulePage(data);}catch(error){failure(error);if(!stopped()&&token===queryToken)content.append(button('ลองโหลดกำหนดการอีกครั้ง',loadSchedule));}}
   function load(){if(page==='schedule')loadSchedule();else if(page==='tracking')trackingPage();else reviewPage();}
   async function start(){feedback(status,'กำลังโหลดรอบที่ได้รับมอบหมาย…');content.append(status);
-    try{const options=await request('/options');if(stopped())return;cycles=options.cycles || [];
+    try{const options=await request('/options');if(stopped())return;cycles=options.cycles || [];canCreateRound=options.can_create_round!==false && cycles.length>0;
       let savedCycle=null;try{savedCycle=window.sessionStorage?.getItem('coed:coordinator:cycleId');}catch{}
       const preferred=cycles.find(c=>c.id===savedCycle)||cycles.find(c=>/2569/.test(c.name || ''))||cycles.find(c=>!/จำลอง/.test(c.name || ''))||cycles[0];
       cycleId=preferred?.id || '';try{if(cycleId)window.sessionStorage?.setItem('coed:coordinator:cycleId',cycleId);}catch{}

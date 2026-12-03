@@ -9,7 +9,7 @@ const {
   renderStartupFailure
 } = require('../tmp/frontend-test-modules/shell-app.cjs');
 
-function setup({ hash = '', session = { role: 'STUDENT' }, error } = {}) {
+function setup({ hash = '', session = { role: 'STUDENT' }, error, studentProfileClient = null } = {}) {
   document.body.innerHTML = '<div id="authenticatedApp" aria-live="polite"></div>';
   window.sessionStorage.clear();
 
@@ -30,7 +30,8 @@ function setup({ hash = '', session = { role: 'STUDENT' }, error } = {}) {
     logout,
     location,
     eventTarget,
-    storage: window.sessionStorage
+    storage: window.sessionStorage,
+    studentProfileClient
   });
 
   return { app, root, location, eventTarget, loadSession, startLogin, restartLogin, logout };
@@ -595,5 +596,24 @@ describe('authenticated V3 shell and route guards', () => {
     const link = root.querySelector('a');
     expect(root.textContent).toContain('การตั้งค่าระบบยืนยันตัวตนยังไม่ครบ');
     expect(link.getAttribute('href')).toBe('company-directory.html');
+  });
+
+  it('displays student full_name in the top-right account menu while keeping the student avatar', async () => {
+    const context = setup({
+      session: { role: 'STUDENT' },
+      hash: '#/student/profile',
+      studentProfileClient: {
+        getOwnProfile: jest.fn().mockResolvedValue({
+          full_name: 'นาย ภูริณัฐ วรรธนะธัญญา',
+          student_number: '6709650565'
+        })
+      }
+    });
+    await context.app.start();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(context.root.querySelector('.student-account__avatar').textContent).toBe('นศ');
+    expect(context.root.querySelector('.student-account__label').textContent).toBe('นาย ภูริณัฐ วรรธนะธัญญา');
+    context.app.destroy();
   });
 });
