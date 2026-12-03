@@ -26,6 +26,7 @@
 | ทดสอบ intake อย่างไร/ข้อจำกัด | [Student intake verification](operations/student-intake-verification.md) | ผลทดสอบและวิธีตรวจ |
 | ตรวจปัญหา กู้คืน และติดตามต้นทุน V4 | [V4 availability and recovery](operations/v4-availability-recovery-readiness.md) | คู่มือและหลักฐาน #146 |
 | ตรวจรับ Phase 1 และส่งต่อ V4 | [V4 release handover](operations/v4-release-handover.md), [ผล TC1/TC2](evidence/v4-phase1-acceptance.md) | คู่มือและหลักฐาน #147 |
+| ตรวจหลักฐานประกอบ Final V7 | [V7 Evidence Index](evidence/v7-evidence-index.md) | ลิงก์โค้ด คู่มือ และผลตรวจ |
 | พัฒนาในเครื่อง/ข้อมูลจำลอง | [Team Dev/Test](operations/team-dev-test.md), [UI Preview](frontend/local-ui-preview.md) | คู่มือ local; อ่านข้อจำกัด suite ใหม่ด้วย |
 | Branch/PR/review | [CONTRIBUTING](../CONTRIBUTING.md) | กระบวนการทีม |
 | สิทธิ์ Repo/AWS ต่างจาก role ในแอปอย่างไร | [Team access](operations/team-access.md) | คู่มือสิทธิ์; ไม่ใช่รายการอนุมัติใหม่ |
