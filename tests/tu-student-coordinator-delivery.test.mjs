@@ -29,10 +29,11 @@ test('TU Student to Cognito Coordinator: real HTTP, isolated PostgreSQL and leas
   assert.equal(process.env.NODE_ENV,'test');
   const observed=process.env.TU_DELIVERY_TEST_BASELINE==='observed-current';
   const schema=(observed?'present_':'tu_delivery_')+id().replaceAll('-',''),role='tu_runtime_'+id().replaceAll('-','');
+  const tempUrl=new URL(url);tempUrl.pathname='/'+schema;
   const admin=new pg.Pool({connectionString:url});let db,runtime,server,connection;
   try {
-    await admin.query(`CREATE SCHEMA ${schema}`);db=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public`});
     if(observed){
+      await admin.query(`CREATE SCHEMA ${schema}`);db=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public`});
       assert.equal(target.port,'55440');assert.equal(target.pathname,'/coed_present_test');
       assert.equal(process.env.PRESENT_SCHEMA_DISPOSABLE,'true');
       await admin.query('CREATE EXTENSION IF NOT EXISTS btree_gist');
@@ -42,14 +43,16 @@ test('TU Student to Cognito Coordinator: real HTTP, isolated PostgreSQL and leas
         await upgradeObservedSchema({client:bootstrap,profile:PROFILE,expectedDatabase:'coed_present_test',expectedSchema:schema,mode:'apply',maintenanceApproved:true});
       }finally{bootstrap.release();}
     }else{
+      await admin.query(`CREATE DATABASE ${schema}`);
+      db=new pg.Pool({connectionString:tempUrl.toString()});
       for(const migration of readReviewedMigrations())await db.query(migration.sql);
       await db.query('CREATE TABLE schema_migrations(version text PRIMARY KEY,checksum text NOT NULL)');
     }
     await admin.query(`CREATE ROLE ${role} NOLOGIN`);
-    const grants=readFileSync(new URL('../src/db/operations/v3-runtime-grants.sql',import.meta.url),'utf8').replace(/^\\set[^\n]*\n/m,'')
-      .replaceAll('public.',schema+'.').replaceAll('SCHEMA public','SCHEMA '+schema).replaceAll("'public'","'"+schema+"'").replaceAll('coed_app',role);
+    let grants=readFileSync(new URL('../src/db/operations/v3-runtime-grants.sql',import.meta.url),'utf8').replace(/^\\set[^\n]*\n/m,'').replaceAll('coed_app',role);
+    if(observed)grants=grants.replaceAll('public.',schema+'.').replaceAll('SCHEMA public','SCHEMA '+schema).replaceAll("'public'","'"+schema+"'");
     await db.query(grants);
-    runtime=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public -c role=${role}`});
+    runtime=observed?new pg.Pool({connectionString:url,options:`-c search_path=${schema},public -c role=${role}`}):new pg.Pool({connectionString:tempUrl.toString(),options:`-c role=${role}`});
     await t.test('runtime schema and privileges match the selected migration lineage',async()=>{
       assert.equal((await runtime.query('SELECT current_user AS role')).rows[0].role,role);
       assert.equal((await db.query("SELECT to_regclass(current_schema() || '.phase1_academic_reviews') IS NOT NULL AS ready")).rows[0].ready,!observed);
@@ -299,6 +302,7 @@ test('TU Student to Cognito Coordinator: real HTTP, isolated PostgreSQL and leas
     });
   } finally {
     if(server)await new Promise(resolve=>server.close(resolve));connection?.release();await runtime?.end();await db?.end();
-    await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);await admin.query(`DROP ROLE IF EXISTS ${role}`);await admin.end();
+    if(observed)await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);else await admin.query(`DROP DATABASE IF EXISTS ${schema} WITH (FORCE)`);
+    await admin.query(`DROP ROLE IF EXISTS ${role}`);await admin.end();
   }
 });

@@ -10,15 +10,17 @@ const url=process.env.TU_DELIVERY_TEST_DATABASE_URL;
 test('private issuer uses exact ownership and an actual SELECT-only PostgreSQL role',{skip:!url && !process.env.CI},async t=>{
   assert.ok(url);const target=new URL(url);assert.ok(['127.0.0.1','localhost'].includes(target.hostname));
   assert.match(target.pathname,/_test$/);assert.notEqual(url,process.env.DATABASE_URL);assert.equal(process.env.NODE_ENV,'test');
-  const schema='tu_split_'+randomUUID().replaceAll('-',''),role='tu_login_'+randomUUID().replaceAll('-','');
-  const owner=new pg.Pool({connectionString:url}),db=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public`});let runtime;
+  const tempDb='tu_split_'+randomUUID().replaceAll('-',''),role='tu_login_'+randomUUID().replaceAll('-','');
+  const tempUrl=new URL(url);tempUrl.pathname='/'+tempDb;
+  const owner=new pg.Pool({connectionString:url});let db,runtime;
   const sql=readFileSync(new URL('../scripts/operations/tu-login-role.sql',import.meta.url),'utf8')
-    .replaceAll('coed_tu_login',role).replaceAll('public.',schema+'.').replaceAll('SCHEMA public','SCHEMA '+schema).replaceAll("'public'","'"+schema+"'");
+    .replaceAll('coed_tu_login',role);
   try{
-    await owner.query('CREATE SCHEMA '+schema);
+    await owner.query('CREATE DATABASE '+tempDb);
+    db=new pg.Pool({connectionString:tempUrl.toString()});
     for(const m of readReviewedMigrations())await db.query(m.sql);
     await db.query(sql);await db.query(sql);
-    runtime=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public -c role=${role}`});
+    runtime=new pg.Pool({connectionString:tempUrl.toString(),options:`-c role=${role}`});
     const user=randomUUID(),student=randomUUID(),link=randomUUID(),subject='9900000001';
     await db.query("INSERT INTO users(id,role) VALUES($1,'STUDENT')",[user]);
     await db.query(`INSERT INTO students(id,user_id,anonymous_ref,student_number,full_name,institutional_email,department,program,major,academic_year,enrollment_status,source,visibility,data_status)
@@ -31,7 +33,7 @@ test('private issuer uses exact ownership and an actual SELECT-only PostgreSQL r
     await t.test('runtime cannot mutate accounts, profiles, links, roles or persistent schema',async()=>{
       for(const command of ["UPDATE users SET account_status='DISABLED' WHERE false",'DELETE FROM students WHERE false',
         'INSERT INTO users(id,role) SELECT id,role FROM users WHERE false','DELETE FROM external_identity_links WHERE false',
-        `CREATE TABLE ${schema}.not_allowed(id int)`,`ALTER ROLE ${role} SUPERUSER`])
+        `CREATE TABLE public.not_allowed(id int)`,`ALTER ROLE ${role} SUPERUSER`])
         await assert.rejects(runtime.query(command),e=>e.code==='42501');
     });
     await t.test('unlinked, disabled and revoked ownership never signs',async()=>{
@@ -42,18 +44,18 @@ test('private issuer uses exact ownership and an actual SELECT-only PostgreSQL r
       assert.equal((await invoke(subject)).error.status,403);assert.equal(signed,1);
     });
     await t.test('effective PUBLIC function or schema-write grants block the role grant script without revoking shared grants',async()=>{
-      await db.query(`CREATE FUNCTION ${schema}.dangerous_synthetic() RETURNS int LANGUAGE sql AS 'SELECT 1'`);
+      await db.query('CREATE FUNCTION public.dangerous_synthetic() RETURNS int LANGUAGE sql AS \'SELECT 1\'');
       const c=await db.connect();try{await assert.rejects(c.query(sql),/Excess effective/);await c.query('ROLLBACK');}finally{c.release();}
-      const allowed=(await db.query("SELECT has_function_privilege($1,$2,'EXECUTE') AS allowed",[role,schema+'.dangerous_synthetic()'])).rows[0];
+      const allowed=(await db.query("SELECT has_function_privilege($1,$2,'EXECUTE') AS allowed",[role,'public.dangerous_synthetic()'])).rows[0];
       assert.equal(allowed.allowed,true); // The refusing script did not silently alter PUBLIC.
-      await db.query(`DROP FUNCTION ${schema}.dangerous_synthetic()`);
-      await db.query('GRANT CREATE ON SCHEMA '+schema+' TO PUBLIC');
+      await db.query('DROP FUNCTION public.dangerous_synthetic()');
+      await db.query('GRANT CREATE ON SCHEMA public TO PUBLIC');
       const d=await db.connect();try{await assert.rejects(d.query(sql),/Excess effective/);await d.query('ROLLBACK');}finally{d.release();}
-      await db.query('REVOKE CREATE ON SCHEMA '+schema+' FROM PUBLIC');
+      await db.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
     });
   }finally{
-    await runtime?.end();await db.end();await owner.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');
-    if((await owner.query('SELECT 1 FROM pg_roles WHERE rolname=$1',[role])).rowCount){await owner.query('DROP OWNED BY '+role);await owner.query('DROP ROLE '+role);}
+    await runtime?.end();await db?.end();await owner.query('DROP DATABASE IF EXISTS '+tempDb+' WITH (FORCE)');
+    if((await owner.query('SELECT 1 FROM pg_roles WHERE rolname=$1',[role])).rowCount){await owner.query('DROP ROLE '+role);}
     await owner.end();
   }
 });
