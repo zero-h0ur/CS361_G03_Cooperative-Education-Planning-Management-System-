@@ -6,6 +6,12 @@ import {assertCommittedDelivery,hasCommittedDelivery} from './application-receip
 import {renderApplicationResult} from './application-result.js';
 import accessMessages from '../../shared/application-access.js';
 import faculty from '../../shared/faculty-criteria.js';
+import {
+  createAddressState,
+  isAddressStateComplete,
+  validateAddressField,
+  renderThaiAddressField
+} from './address-field.js';
 
 const {READ_ONLY_MESSAGE,stageMessage}=accessMessages;
 const {
@@ -63,12 +69,15 @@ export function renderApplicationEditor({client,workflowClient,application,signa
   let result=null,activeStep=app.status==='SUBMITTED'?5:0,message='',errors=[],confirming=false,hasError=false,consentChecked=false;
   let saveTimer=null,savePromise=null,saveQueued=false,hasAutoSavedOnce=false;
   let pendingRecovery=null,resultPanel;
+  let contactAddressCtrl=null,guardianAddressCtrl=null;
   const attempts=new Map(),uploadingKinds=new Map(),uploadErrors=new Map(),touched=new Set();
   const uiState={
     thaiFirst:'',thaiLast:'',
     englishFirst:'',englishLast:'',
     guardianFirst:'',guardianLast:'',
-    guardianRelSelect:'',guardianRelOther:''
+    guardianRelSelect:'',guardianRelOther:'',
+    contactAddress:createAddressState(''),
+    guardianAddress:createAddressState('')
   };
   const maintenanceReadOnly=()=>app.access?.read_only===true;
   const readOnly=()=>maintenanceReadOnly() || app.access?.can_edit===false || !['DRAFT','NEEDS_REVISION'].includes(app.status) || app.availability?.can_edit===false || app.status==='NEEDS_REVISION' && app.availability?.can_edit!==true;
@@ -95,6 +104,8 @@ export function renderApplicationEditor({client,workflowClient,application,signa
     } else {
       uiState.guardianRelSelect='';uiState.guardianRelOther='';
     }
+    uiState.contactAddress=createAddressState(draft.contact_address || '');
+    uiState.guardianAddress=createAddressState(draft.guardian_address || '');
   }
 
   function expectedAlternative() {
@@ -198,9 +209,7 @@ export function renderApplicationEditor({client,workflowClient,application,signa
       const phone=String(draft.contact_phone || '').trim();
       if(!phone)issues.push({field:'contact_phone',message:'กรุณากรอกเบอร์โทรติดต่อ (รูปแบบ: 0812345678)',kind:'required'});
       else if(!isValidPhone(phone))issues.push({field:'contact_phone',message:'เบอร์โทรต้องเป็นตัวเลข 7–15 หลัก ใส่ + นำหน้าได้ (รูปแบบ: 0812345678 หรือ +66812345678)',kind:'format'});
-      if(!String(draft.contact_address || '').trim()) {
-        issues.push({field:'contact_address',message:'กรุณากรอกที่อยู่ที่ติดต่อได้',kind:'required'});
-      }
+      issues.push(...validateAddressField(uiState.contactAddress,{fieldKey:'contact_address',emptyLabel:'กรุณากรอกที่อยู่ที่ติดต่อได้'}));
     } else if(stepIndex===1) {
       const curriculum=current();
       if(!GROUPS[curriculum])issues.push({field:'curriculum',message:'กรุณาเลือกหลักสูตร (2561 หรือ 2566)',kind:'required'});
@@ -212,16 +221,19 @@ export function renderApplicationEditor({client,workflowClient,application,signa
         issues.push({field:'gpax_reporting_term',message:'กรุณาระบุภาคการศึกษาของ GPAX ตาม Transcript (เช่น 2/2568)',kind:'required'});
       }
       if(GROUPS[curriculum]) {
+        const expected=confirmedCriteria()?expectedAlternative():activeAlternative();
         if(confirmedCriteria()) {
-          const expected=expectedAlternative();
           if(!expected)issues.push({field:'selected_courses',message:'กรุณาเลือกกลุ่มวิชาเอก CIS หรือ ACS ในข้อมูลผู้สมัครก่อน',kind:'format'});
           else if(draft.selected_courses?.alternative!==expected)issues.push({field:'selected_courses',message:`ข้อมูลรายวิชาตามภาคต้องเป็น ${expected}`,kind:'format'});
-          const groups=GROUPS[curriculum];
-          const multiCodes=groups.map(g=>g.length>1?expected:g[0]).filter(code=>code && (draft.course_attempts || []).filter(r=>r.code===code).length>1);
-          if(multiCodes.length)issues.push({field:'course_attempts',message:`กรุณายืนยันเกรดสูงสุดสำหรับรายวิชาที่มีหลายครั้ง (${multiCodes.join(', ')})`,kind:'format'});
         } else if(!['CS213','CS216'].includes(draft.selected_courses?.alternative)) {
           issues.push({field:'selected_courses',message:'กรุณาเลือกวิชาทางเลือก (คพ.213 หรือ คพ.216)',kind:'required'});
         }
+        const blankMulti=GROUPS[curriculum].map(g=>g.length>1?expected:g[0]).filter(code=>{
+          if(!code)return false;
+          const rows=(draft.course_attempts || []).filter(r=>r.code===code);
+          return rows.length>1 && rows.some(r=>r.points===null || r.points==='');
+        });
+        if(blankMulti.length)issues.push({field:'course_attempts',message:`กรุณาเลือกเกรดให้ครบทุกครั้งหรือลบแถวที่ว่าง (${blankMulti.map(c=>c.replace('CS','คพ.')).join(', ')})`,kind:'required'});
         const core=computeCoreSummary();
         if(!core.complete) {
           issues.push({field:'course_attempts',message:`กรุณาเลือกเกรดให้ครบทั้ง ${core.totalRequired} รายวิชาหลัก`,kind:'required'});
@@ -282,9 +294,7 @@ export function renderApplicationEditor({client,workflowClient,application,signa
       const phone=String(draft.guardian_phone || '').trim();
       if(!phone)issues.push({field:'guardian_phone',message:'กรุณากรอกเบอร์โทรผู้ปกครอง (รูปแบบ: 0812345678)',kind:'required'});
       else if(!isValidPhone(phone))issues.push({field:'guardian_phone',message:'เบอร์โทรต้องเป็นตัวเลข 7–15 หลัก ใส่ + นำหน้าได้ (รูปแบบ: 0812345678 หรือ +66812345678)',kind:'format'});
-      if(!String(draft.guardian_address || '').trim()) {
-        issues.push({field:'guardian_address',message:'กรุณากรอกที่อยู่ผู้ปกครองที่ติดต่อได้',kind:'required'});
-      }
+      issues.push(...validateAddressField(uiState.guardianAddress,{fieldKey:'guardian_address',emptyLabel:'กรุณากรอกที่อยู่ผู้ปกครองที่ติดต่อได้'}));
     }
     return issues;
   }
@@ -309,10 +319,17 @@ export function renderApplicationEditor({client,workflowClient,application,signa
     return hasAutoSavedOnce?'บันทึกอัตโนมัติแล้ว':'ข้อมูลตรงกับฉบับที่บันทึกแล้ว';
   }
 
+  function saveStateTone() {
+    if(saveFailed)return 'error';
+    if(saving || dirty)return 'saving';
+    return 'saved';
+  }
+
   function updateSaveStatusUI() {
-    const text=saveStatusText();
+    const text=saveStatusText(),tone=saveStateTone();
     for(const status of root.querySelectorAll('[data-save-state]')) {
       status.textContent=text;
+      status.dataset.saveTone=tone;
       status.classList.toggle('application-save-status--error',saveFailed);
     }
     const retryBtn=root.querySelector('[data-save-retry]');
@@ -339,6 +356,8 @@ export function renderApplicationEditor({client,workflowClient,application,signa
   }
 
   function applyFieldErrorUI(key,stepIssues) {
+    if(key==='contact_address'){contactAddressCtrl?.refreshErrors(touched.has('contact_address'));return;}
+    if(key==='guardian_address'){guardianAddressCtrl?.refreshErrors(touched.has('guardian_address'));return;}
     const el=root.querySelector(`[data-field="${key}"]`);
     if(!el)return;
     const wrap=el.closest('.application-field') || el;
@@ -555,8 +574,11 @@ export function renderApplicationEditor({client,workflowClient,application,signa
 
   function focusFieldTarget(target) {
     const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    target?.scrollIntoView?.({behavior:reduced?'auto':'smooth',block:'center'});
-    target?.focus({preventScroll:true});
+    const focusTarget=target?.matches?.('fieldset')
+      ?target.querySelector('input:not([disabled]),select:not([disabled]),textarea:not([disabled])') || target
+      :target;
+    focusTarget?.scrollIntoView?.({behavior:reduced?'auto':'smooth',block:'center'});
+    focusTarget?.focus({preventScroll:true});
   }
 
   function resolveFieldKey(key) {
@@ -744,7 +766,7 @@ export function renderApplicationEditor({client,workflowClient,application,signa
     const back=button('← ใบสมัครทั้งหมด',onBack);back.disabled=busy;back.className='student-editor-back';
     const meta=node('div','student-page-header__meta');
     const state=node('span','student-editor-state',maintenanceReadOnly()?'โหมดอ่านอย่างเดียว':app.status==='SUBMITTED'?'ส่งแล้ว · อ่านอย่างเดียว':readOnly()?'รอบปิด / หมดเวลา · อ่านอย่างเดียว':app.status==='NEEDS_REVISION'?'ส่งกลับแก้ไข':'ฉบับร่าง');
-    const saved=node('span','student-editor-save-state',saveStatusText());saved.dataset.saveState='';saved.setAttribute('role','status');
+    const saved=node('span','student-editor-save-state',saveStatusText());saved.dataset.saveState='';saved.dataset.saveTone=saveStateTone();saved.setAttribute('role','status');
     meta.append(state,saved);
     const closes=formatStudentDate(app.availability?.closes_at,{time:true});
     if(closes)meta.append(node('span','',`${app.status==='NEEDS_REVISION'?'แก้ไขและส่งซ้ำได้ถึง':'ปิดรับ'} ${closes} (เวลาไทย)`));
@@ -795,15 +817,23 @@ export function renderApplicationEditor({client,workflowClient,application,signa
 
     const thaiRow=node('div','application-name-row');
     const trustedPrefix=Boolean(app.official.name_prefix);
-    const prefixInput=field(thaiRow,'name_prefix','คำนำหน้าชื่อ',{max:100,readonly:trustedPrefix,value:display('name_prefix'),placeholder:'เช่น นาย / นางสาว',stepIssues});
-    hint(prefixInput,trustedPrefix?'ข้อมูลทางการ · อ่านอย่างเดียว':'เช่น นาย นาง นางสาว');
-    if(!trustedPrefix) {
-      const options=node('datalist');options.id='application-prefix-options';
-      for(const title of ['นาย','นาง','นางสาว'])options.append(new Option(title,title));
-      prefixInput.setAttribute('list',options.id);thaiRow.append(options);
-    }
-    if(trustedPrefix && draft.name_prefix && draft.name_prefix!==app.official.name_prefix) {
-      reuseField(prefixInput,'ใช้ข้อมูลทางการ',app.official.name_prefix);
+    const currentPrefix=String(display('name_prefix') || '').trim();
+    if(trustedPrefix) {
+      const prefixInput=field(thaiRow,'name_prefix','คำนำหน้าชื่อ',{max:100,readonly:true,value:currentPrefix,stepIssues});
+      hint(prefixInput,'ข้อมูลทางการ · อ่านอย่างเดียว');
+      if(draft.name_prefix && draft.name_prefix!==app.official.name_prefix) {
+        reuseField(prefixInput,'ใช้ข้อมูลทางการ',app.official.name_prefix);
+      }
+    } else {
+      const prefixChoices=['นาย','นาง','นางสาว'];
+      const prefixOptions=[['','เลือกคำนำหน้าชื่อ'],...prefixChoices.map(v=>[v,v])];
+      if(currentPrefix && !prefixChoices.includes(currentPrefix)) {
+        prefixOptions.push([currentPrefix,`ข้อมูลเดิม: ${currentPrefix}`]);
+      }
+      const prefixSelect=selectField(thaiRow,'name_prefix','คำนำหน้าชื่อ',prefixOptions,currentPrefix,value=>{
+        draft.name_prefix=value;
+      },{rerender:false,stepIssues});
+      hint(prefixSelect,'เลือก นาย / นาง / นางสาว');
     }
 
     const trustedThai=Boolean(app.official.thai_full_name);
@@ -880,7 +910,25 @@ export function renderApplicationEditor({client,workflowClient,application,signa
     if(!draft.contact_email)reuseField(contact,'ใช้อีเมลมหาวิทยาลัย',app.official.institutional_email);
     const phoneInput=field(contacts,'contact_phone','เบอร์โทรติดต่อ',{type:'tel',max:40,autocomplete:'tel',placeholder:'0812345678',stepIssues});
     hint(phoneInput,'ตัวเลข 7–15 หลัก ใส่ + นำหน้าได้ (เช่น 0812345678)');
-    field(contacts,'contact_address','ที่อยู่ที่ติดต่อได้',{textarea:true,max:1000,autocomplete:'street-address',stepIssues});
+    contactAddressCtrl=renderThaiAddressField({
+      parent:contacts,
+      fieldKey:'contact_address',
+      title:'ที่อยู่ที่ติดต่อได้',
+      state:uiState.contactAddress,
+      readOnly:readOnly(),
+      disabled:busy,
+      touched:touched.has('contact_address'),
+      serverErrors:errors.filter(e=>e.field==='contact_address').map(e=>e.message),
+      signal,
+      onSyncDraft(formatted) {
+        draft.contact_address=formatted;
+        errors=errors.filter(e=>e.field!=='contact_address');
+        changed('contact_address');
+      },
+      onFieldTouch() {
+        touched.add('contact_address');
+      }
+    });
     s.append(contacts);
 
     const details=node('details','student-official-details');
@@ -978,28 +1026,21 @@ export function renderApplicationEditor({client,workflowClient,application,signa
       const code=group.length>1?alternative:group[0];
       if(!code)continue;
       const attemptsForCode=(draft.course_attempts || []).filter(x=>x.code===code);
-      const records=attemptsForCode.length?attemptsForCode:[{code,attempt:1,points:null}];
+      const sortedAttempts=[...attemptsForCode].sort((a,b)=>a.attempt-b.attempt);
+      const records=sortedAttempts.length?sortedAttempts:[{code,attempt:1,points:null}];
+      const allRecordsBelowC=records.every(r=>r.points!==null && r.points!=='' && Number.isFinite(Number(r.points)) && Number(r.points)<2);
+      const maxAttempt=Math.max(...records.map(x=>x.attempt));
+      const displayRecords=(!readOnly() && allRecordsBelowC && maxAttempt<20 && (draft.course_attempts || []).length<100)
+        ?[...records,{code,attempt:maxAttempt+1,points:null}]
+        :records;
       const course=node('section','application-course');
       course.append(node('h3','',code.replace('CS','คพ.')),node('p','application-help',`หน่วยกิต ${confirmedCriteria()?'3':app.policy?.data?.credits?.[code] || 'รอยืนยัน'}`));
-      if(confirmedCriteria() && records.length>1 && !readOnly()) {
-        course.append(node('p','application-warning','ฉบับร่างเดิมมีหลายครั้ง กรุณาตรวจ Transcript และยืนยันผลเกรดสูงสุดที่ต้องการใช้'));
-        const existing=node('ul');
-        for(const r of records)existing.append(node('li','',`ครั้งที่ ${r.attempt}: ${r.points===null?'ยังไม่ระบุ':gradeLabel(r.points)}`));
-        course.append(existing);
-        const valid=records.filter(r=>r.points!==null && Number.isFinite(Number(r.points)) && Number(r.points)>=0 && Number(r.points)<=4);
-        if(valid.length) {
-          const best=valid.reduce((a,b)=>Number(a.points)>=Number(b.points)?a:b);
-          course.append(button(`ใช้เกรดสูงสุด ${code}: ${gradeLabel(best.points)}`,()=>{
-            draft.course_attempts=draft.course_attempts.filter(r=>r.code!==code).concat({...best});
-            draft.acknowledgements ||= {};draft.acknowledgements.required_courses=false;
-            syncComputedGroupGpa();changed('course_attempts');render();
-          }));
-        }
-        grades.append(course);continue;
-      }
-      for(const record of records) {
+      for(const record of displayRecords) {
         const row=node('div','application-grade-row'),labelWrap=node('div','application-grade-row__label');
-        const l=node('label','',confirmedCriteria()?`เกรดสูงสุด ${code} *`:`เกรด ${code} ครั้งที่ ${record.attempt} *`),select=node('select','application-input');
+        const labelText=confirmedCriteria()
+          ?(record.attempt>1?`เกรด ${code} ครั้งที่ ${record.attempt} (เรียนซ้ำ) *`:`เกรดสูงสุด ${code} *`)
+          :`เกรด ${code} ครั้งที่ ${record.attempt} *`;
+        const l=node('label','',labelText),select=node('select','application-input');
         select.id=`grade-${code}-${record.attempt}`;l.htmlFor=select.id;
         select.append(new Option('เลือกเกรด',''));
         for(const [points,letter] of GRADES)select.append(new Option(`${letter} (${points})`,points));
@@ -1008,44 +1049,34 @@ export function renderApplicationEditor({client,workflowClient,application,signa
         select.value=known?known[0]:value;select.disabled=readOnly() || busy;select.setAttribute('aria-required','true');
         select.addEventListener('change',()=>{
           draft.course_attempts ||= [];
-          let r=draft.course_attempts.find(x=>x.code===code && x.attempt===record.attempt);
-          if(!r){r={...record};draft.course_attempts.push(r);}
-          r.points=select.value===''?null:select.value;
+          const nextVal=select.value===''?null:select.value;
+          if(nextVal===null) {
+            if(record.attempt>1) {
+              draft.course_attempts=draft.course_attempts.filter(x=>x.code!==code || x.attempt<record.attempt);
+            } else {
+              let first=draft.course_attempts.find(x=>x.code===code && x.attempt===1);
+              if(!first){first={code,attempt:1,points:null};draft.course_attempts.push(first);}
+              first.points=null;
+              draft.course_attempts=draft.course_attempts.filter(x=>x.code!==code || x.attempt<=1);
+            }
+          } else {
+            let r=draft.course_attempts.find(x=>x.code===code && x.attempt===record.attempt);
+            if(!r){r={code,attempt:record.attempt,points:nextVal};draft.course_attempts.push(r);}
+            else r.points=nextVal;
+            if(Number(nextVal)>=2) {
+              draft.course_attempts=draft.course_attempts.filter(x=>x.code!==code || x.attempt<=record.attempt);
+            }
+          }
           touched.add('course_attempts');
-          syncComputedGroupGpa();
           errors=errors.filter(e=>e.field!=='course_attempts' && e.field!=='declared_group_gpa');
+          syncComputedGroupGpa();
           changed('course_attempts');
+          render();
+          root.querySelector('#'+select.id)?.focus({preventScroll:true});
         });
-        if(record.attempt>1 && !readOnly() && !confirmedCriteria()) {
-          const remove=node('button','application-grade-remove','×');
-          remove.type='button';
-          remove.disabled=busy;
-          remove.setAttribute('aria-label',`ลบรายการ ${code} ครั้งที่ ${record.attempt}`);
-          remove.title=`ลบรายการ ${code} ครั้งที่ ${record.attempt}`;
-          remove.addEventListener('click',()=>{
-            if(record.points!==null && !window.confirm('ลบผลการเรียนครั้งนี้จากฉบับร่างหรือไม่?'))return;
-            draft.course_attempts=(draft.course_attempts || []).filter(x=>x.code!==code || x.attempt!==record.attempt);
-            syncComputedGroupGpa();changed('course_attempts');render();
-          });
-          labelWrap.append(remove);
-        } else if(records.length>1 && !readOnly() && !confirmedCriteria()) {
-          const spacer=node('span','application-grade-remove-spacer');
-          spacer.setAttribute('aria-hidden','true');
-          labelWrap.append(spacer);
-        }
         labelWrap.append(l);
         row.append(labelWrap,select);
         course.append(row);
-      }
-      if(!readOnly() && !confirmedCriteria()) {
-        const add=button(`เพิ่มครั้งที่เรียน ${code}`,()=>{
-          draft.course_attempts ||= [];
-          if(!attemptsForCode.length)draft.course_attempts.push({...records[0]});
-          draft.course_attempts.push({code,attempt:Math.max(...records.map(x=>x.attempt))+1,points:null});
-          syncComputedGroupGpa();changed('course_attempts');render();
-        });
-        add.disabled=busy || Math.max(...records.map(x=>x.attempt))>=20 || (draft.course_attempts || []).length>=100;
-        course.append(add);
       }
       grades.append(course);
     }
@@ -1305,8 +1336,60 @@ export function renderApplicationEditor({client,workflowClient,application,signa
 
     const phoneInput=field(grid,'guardian_phone','เบอร์โทรผู้ปกครอง',{type:'tel',max:40,placeholder:'0812345678',stepIssues});
     hint(phoneInput,'ตัวเลข 7–15 หลัก ใส่ + นำหน้าได้ (เช่น 0812345678)');
-    const address=field(grid,'guardian_address','ที่อยู่ผู้ปกครองที่ติดต่อได้',{textarea:true,max:1000,stepIssues});
-    reuseField(address,'ใช้ที่อยู่เดียวกับนักศึกษา',draft.contact_address,{showEmpty:true});
+    guardianAddressCtrl=renderThaiAddressField({
+      parent:grid,
+      fieldKey:'guardian_address',
+      title:'ที่อยู่ผู้ปกครองที่ติดต่อได้',
+      state:uiState.guardianAddress,
+      readOnly:readOnly(),
+      disabled:busy,
+      touched:touched.has('guardian_address'),
+      serverErrors:errors.filter(e=>e.field==='guardian_address').map(e=>e.message),
+      signal,
+      onSyncDraft(formatted) {
+        draft.guardian_address=formatted;
+        errors=errors.filter(e=>e.field!=='guardian_address');
+        changed('guardian_address');
+      },
+      onFieldTouch() {
+        touched.add('guardian_address');
+      }
+    });
+    if(!readOnly()) {
+      const sourceComplete=isAddressStateComplete(uiState.contactAddress);
+      const copyRow=node('div','application-field-action thai-addr-copy-row');
+      const copyStatus=node('span','application-field-action__status');
+      copyStatus.setAttribute('role','status');
+      copyStatus.setAttribute('aria-live','polite');
+      copyStatus.setAttribute('aria-atomic','true');
+      const copyBtn=button('ใช้ที่อยู่เดียวกับนักศึกษา',()=>{
+        if(busy || readOnly() || signal?.aborted || !isAddressStateComplete(uiState.contactAddress))return;
+        const hasGuardianInput=Boolean(
+          draft.guardian_address ||
+          uiState.guardianAddress.houseNo ||
+          uiState.guardianAddress.moo ||
+          uiState.guardianAddress.soi ||
+          uiState.guardianAddress.road ||
+          uiState.guardianAddress.province ||
+          uiState.guardianAddress.district ||
+          uiState.guardianAddress.subdistrict ||
+          uiState.guardianAddress.postalCode
+        );
+        if(hasGuardianInput && draft.guardian_address!==draft.contact_address &&
+          !window.confirm('ต้องการแทนที่ข้อมูลที่กรอกในช่องนี้ด้วยข้อมูลต้นทางหรือไม่?'))return;
+        guardianAddressCtrl.applyState(uiState.contactAddress);
+        touched.add('guardian_address');
+        copyStatus.textContent='เติมข้อมูลแล้ว · กำลังบันทึกอัตโนมัติ';
+        guardianAddressCtrl.primaryFocusEl?.focus({preventScroll:true});
+      });
+      copyBtn.className='application-inline-action';
+      copyBtn.prepend(createWorkspaceIcon('copy'));
+      copyBtn.setAttribute('aria-controls',guardianAddressCtrl.container.id);
+      copyBtn.disabled=busy || !sourceComplete;
+      if(!sourceComplete)copyStatus.textContent='กรอกที่อยู่นักศึกษาในขั้นที่ 1 ก่อน';
+      copyRow.append(copyBtn,copyStatus);
+      guardianAddressCtrl.container.append(copyRow);
+    }
     s.append(grid);
     return s;
   }
@@ -1456,7 +1539,7 @@ export function renderApplicationEditor({client,workflowClient,application,signa
     if(!readOnly()) {
       const controls=node('div','application-save-controls');
       const status=node('p','application-help'+(saveFailed?' application-save-status--error':''),saveStatusText());
-      status.dataset.saveState='';status.setAttribute('role','status');
+      status.dataset.saveState='';status.dataset.saveTone=saveStateTone();status.setAttribute('role','status');
       const retry=button('ลองบันทึกอีกครั้ง',()=>{void triggerAutoSave();},true);
       retry.dataset.saveRetry='';retry.classList.add('application-save-retry');
       retry.hidden=!saveFailed;retry.disabled=saving || busy;

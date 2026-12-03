@@ -28,7 +28,7 @@ function icon(name) {
 }
 
 /** Role comes only from the verified /me client, never JWT claims or browser mocks. */
-export function createPublicNavbar({ container, authClient, sessionClient, eventTarget = window } = {}) {
+export function createPublicNavbar({ container, authClient, sessionClient, profileClient = null, eventTarget = window } = {}) {
   let request = null;
   let sequence = 0;
   let destroyed = false;
@@ -58,7 +58,10 @@ export function createPublicNavbar({ container, authClient, sessionClient, event
     eventTarget.dispatchEvent(new Event('coed:private-content-clear'));
     anonymous('กำลังออกจากระบบ');
     container.querySelector('a').removeAttribute('href');
-    try { await authClient.logout(); }
+    try {
+      const outcome = await authClient.logout();
+      if (!destroyed && outcome?.localOnly) anonymous('ออกจากระบบแล้ว');
+    }
     catch {
       anonymous('ยังยืนยันการออกจาก Cognito ไม่สำเร็จ กรุณาลองอีกครั้ง');
       const retry = node('button', 'btn-login', 'ลองออกจากระบบอีกครั้ง');
@@ -141,9 +144,20 @@ export function createPublicNavbar({ container, authClient, sessionClient, event
     try {
       const session = await sessionClient.loadSession({ signal: request.signal });
       if (destroyed || current !== sequence || !Object.hasOwn(MENU, session?.role)) return;
-      const identity = await Promise.resolve(authClient.getDisplayIdentity?.()).catch(() => null);
+      const [identity, studentProfile] = await Promise.all([
+        Promise.resolve(authClient.getDisplayIdentity?.()).catch(() => null),
+        session.role === 'STUDENT' && typeof profileClient?.getOwnProfile === 'function'
+          ? Promise.resolve(profileClient.getOwnProfile({ signal: request.signal })).catch(() => null)
+          : Promise.resolve(null)
+      ]);
       if (destroyed || current !== sequence) return;
-      render(session.role, identity);
+      const mergedIdentity = studentProfile?.full_name
+        ? {
+            name: studentProfile.full_name,
+            email: identity?.email || studentProfile.institutional_email || ''
+          }
+        : identity;
+      render(session.role, mergedIdentity);
     } catch (error) {
       if (!destroyed && current === sequence) {
         anonymous();

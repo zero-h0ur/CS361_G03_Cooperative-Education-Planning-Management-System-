@@ -151,7 +151,7 @@ test('pending TU identity: actual019/020 database, real files, pilot gates and i
    guardian_name:'ผู้ปกครอง สมมติ',guardian_relationship:'มารดา',guardian_address:'Synthetic address',guardian_phone:'0800000001',
    selected_courses:{alternative:'CS216'},course_attempts:form.GROUPS['66'].map(g=>({code:g.length>1?'CS216':g[0],attempt:1,points:'3'})),
    additional_studies:{CS180:'ENROLLED',CS262:'STUDIED'},acknowledgements:Object.fromEntries(form.ACKNOWLEDGEMENTS.map(k=>[k,true]))};
-  const docFilename=(kind,studentNumber)=>kind==='photo'?`${studentNumber}.png`:kind==='resume'?`CV-${studentNumber}.pdf`:`${studentNumber}.pdf`;
+  const docFilename=(kind,studentNumber)=>kind==='photo'?`${studentNumber}.png`:kind==='resume'?`CV-${studentNumber}.pdf`:`Transcript-${studentNumber}.pdf`;
   await t.test('three required real byte uploads finalize before policy exists; complete data is UNKNOWN not PASS',async()=>{
    app=await service.save(actor,app.id,{...command(),expected_policy_id:null,payload});
    for(const kind of ['resume','transcript','photo']){

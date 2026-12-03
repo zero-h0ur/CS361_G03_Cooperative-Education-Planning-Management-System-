@@ -114,8 +114,8 @@ test.each([{client_id:'other'},{iss:'urn:coed:tu-auth:other'},{exp:0},{nbf:Math.
   const token=signTuJwt({iss:'urn:coed:tu-auth',sub:'9900000001',client_id:'coed-api',token_use:'access',scope:'coed-api/access',exp:now+300,...replacement},{privateKey:keys.privateKey});
   await expect(validator.validateToken(token)).rejects.toMatchObject({statusCode:401});
 });
-test.each([['GET','/api/v3/me'],['GET','/api/v4/application-options'],['GET','/api/v4/applications'],['POST','/api/v4/applications'],['PATCH','/api/v3/students/me']])('explicit Student bridge permits %s %s', (method,path)=>expect(allowsTuBridge(method,path)).toBe(true));
-test.each([['GET','/api/v4/coordinator/applications'],['POST','/api/v3/admin/users'],['GET','/api/v3/plans'],['DELETE','/api/v4/applications'],['GET','/api/v4/applications/not-an-id'],['POST','/api/v3/auth/tu-login']])('TU bridge refuses %s %s',(method,path)=>expect(allowsTuBridge(method,path)).toBe(false));
+test.each([['GET','/api/v3/me'],['GET','/api/v4/application-options'],['GET','/api/v4/applications'],['POST','/api/v4/applications'],['PATCH','/api/v3/students/me'],['GET','/api/v3/directory/companies'],['GET','/api/v3/directory/companies/14100000-0000-4000-8000-000000000001'],['GET','/api/v3/directory/companies/00000000-0000-0000-0000-000000000001']])('explicit Student bridge permits %s %s', (method,path)=>expect(allowsTuBridge(method,path)).toBe(true));
+test.each([['GET','/api/v4/coordinator/applications'],['POST','/api/v3/admin/users'],['GET','/api/v3/plans'],['DELETE','/api/v4/applications'],['GET','/api/v4/applications/not-an-id'],['POST','/api/v3/auth/tu-login'],['POST','/api/v3/directory/companies']])('TU bridge refuses %s %s',(method,path)=>expect(allowsTuBridge(method,path)).toBe(false));
 test('request-time identity resolution is SELECT-only, never falls back to any active Student',async()=>{
   const pool={query:jest.fn(async()=>({rows:[]}))};await expect(new IdentityResolver({pool}).resolveIdentity('urn:coed:tu-auth','9900000001')).rejects.toMatchObject({statusCode:403});
   expect(pool.query).toHaveBeenCalledTimes(1);expect(pool.query.mock.calls[0][0].trim()).toMatch(/^SELECT/);
