@@ -7,7 +7,7 @@
 | รายการ | สถานะและหลักฐาน |
 | --- | --- |
 | Source ที่เผยแพร่ | [PR #186](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/186), merge commit `403e1418f648ad9d96ae12915ef127dd2a77c998` |
-| AWS | Lambda `coed-api:live` **17** และ Amplify job **39** (`SUCCEED`) ยืนยันจาก AWS วันที่ 3 ธ.ค. 2569 โดยอ่านค่าเท่านั้น [บันทึก Deploy](current-deployment.md) ระบุ hash ของ backend ZIP, สถานะ TU broker/issuer **5/4** และ observed upgrade **025** ที่อ่านยืนยันวันที่ 2 ธ.ค. |
+| AWS | Lambda `coed-api:live` **17** และ Amplify job **39** (`SUCCEED`) ยืนยันจาก AWS วันที่ 3 ธ.ค. 2569 โดยอ่านค่าเท่านั้น [บันทึก Deploy](current-deployment.md) ระบุ hash ของ backend ZIP, สถานะ TU broker/issuer **5/4** และ observed upgrade **025** ที่อ่านยืนยันวันที่ 2 ธ.ค. หลังส่งมอบมีการ deploy เพิ่มจนระบบจริงเป็น Lambda **21** และ Amplify job **45** ดู[ผลอ่านวันที่ 4 ธ.ค.](current-deployment.md#readback--2026-12-04-current-state-after-pr-207) |
 | สถาปัตยกรรมและ configuration | [V4 architecture](../architecture/G03-V4-architecture.md), [public config](../../config/v4-public.json), [ส่วนต่างของ migration lineage](../architecture/G03-V4-architecture.md#database-lineages) และ [observed migration 025](../../src/db/upgrades/025_phase1_result_publication.sql) |
 | การยืนยันตัวตน | นักศึกษาเข้าผ่าน TU และเจ้าหน้าที่ที่ได้รับมอบหมายเข้าผ่าน Cognito ผล TU ใช้ตรวจตัวตน ส่วนหลักสูตรและผลการเรียนที่ผู้สมัครกรอกยังต้องตรวจหลักฐาน [ขอบเขตการตรวจ TU](student-intake-verification.md) |
 | สถานะใบสมัครและผล | ใบสมัครที่ส่งมี snapshot และใบรับส่งเข้าคิว Coordinator ตรวจแล้วส่งให้ Committee กรรมการยืนยันรายชื่อก่อน Coordinator ประกาศและกำหนดช่วงยืนยันสิทธิ์ ผลประกาศและประวัติผูกกับใบสมัครฉบับที่ส่ง [สัญญา Phase 1](../api/v4-coordinator-results.md) |

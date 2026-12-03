@@ -1,6 +1,67 @@
 # Current deployment — last verified snapshot
 
-## Latest scoped readback — 2026-12-02 (PR #186)
+## Readback — 2026-12-04 (current state after PR #207)
+
+Read-only AWS CLI readback at about **01:34 Asia/Bangkok** in account `…4095`,
+region `ap-southeast-2`. It records what AWS showed and what remains unverified.
+It does not approve or accept these deployments.
+
+| Item | Observed |
+| --- | --- |
+| `coed-api:live` | Lambda **21**, published 2026-12-03 23:51 Bangkok, CodeSha256 `HqL7412fbEcHZUI325SCQWbgNFKfW7yKWTJZkW5Rmgs=` |
+| Lambda **20** | Published 2026-12-03 20:35 Bangkok, CodeSha256 `6jZxX22uyB6BTI5R5QECH7eNXA4QlQxAXBWSdyBSJ+4=`; no alias |
+| Lambda **19** | Published 2026-12-03 15:48 Bangkok, CodeSha256 `E5wfxGK2MbIcNODvtRDfap87DQAKM6fxHOywOQzijfQ=`; no alias |
+| TU broker / issuer | `coed-tu-auth:live` **5**, `coed-tu-session-issuer:live` **4** (unchanged) |
+| Amplify `main` | Manual jobs **42** (16:13), **43** (16:24), **44** (20:36) and **45** (21:29 Bangkok), all `SUCCEED`; manual jobs record no commit |
+
+**Source correlation, not proof of artifact identity.**
+
+- [PR #207](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/207)
+  states that its branch was deployed and smoke-checked on Lambda **21** before
+  the merge at 00:15 Bangkok on 4 Dec. That branch head `85c0d3d` has the same
+  `src/` and `package.json` as `main` after
+  [PR #208](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/208).
+  The PR states that no SQL migration was needed.
+- Lambda **20** is close in time to the merge of
+  [PR #202](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/202)
+  (20:20 Bangkok). No deployment record names its source.
+- Amplify job **45** started two minutes after the merge of
+  [PR #174](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/174).
+  No Frontend file in `main` changed after that merge. The team reports that
+  Nustapark ran job 45; the source commit was not recorded.
+- [PR #191](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/191)
+  (create round) merged at 16:58 Bangkok on 3 Dec. The create-round upgrades
+  `025_coordinator_create_round`, `026` and `027` are now on `main` in both SQL
+  lineages, next to `025_phase1_result_publication`.
+
+**Unverified at this readback:**
+
+- No ZIP built from `main` was compared with the Lambda 20 or 21 code hash.
+- Amplify job 44 and 45 assets were not compared with a build from `main`.
+- RDS `migration_history`, checksums and grants were not read back.
+- No authenticated or side-effecting probe was run on the production system.
+- The observed lineage still has two files numbered `025`. Resolve this through review, not by renaming an applied upgrade.
+
+The End-to-End browser acceptance on 2 to 3 Dec ran on Lambda **17** and Amplify
+job **39** (section below). Later versions have smoke checks only.
+
+On the same night the team created and deleted the isolated SAM load-test stack
+`coed-loadtest` twice. It copied the Lambda 21 code and configuration but did not
+change `coed-api`, the HTTP API, RDS or Amplify. See the
+[SAM guide](../../scripts/loadtest/sam/README.md).
+
+## Earlier drift readback — 2026-12-03
+
+A read-only console readback at about 15:59 Bangkok on 3 Dec found Lambda **19**
+and Amplify job **41** live, deployed by one team IAM user from branch
+`feat/coordinator-create-round-clean` (`ecf49bf`, based on `main` `3c284ab`),
+before that work was reviewed. CloudTrail showed `UpdateFunctionCode`,
+`PublishVersion` and `UpdateAlias` at 15:48 Bangkok. The served job 41 bundle
+contained both the PR #186 and the create-round strings. That work was later
+reviewed and merged as PR #191. Lambda 18/19 hashes were not compared with a
+source build.
+
+## Last reviewed release readback — 2026-12-02 (PR #186)
 
 At **21:57 Asia/Bangkok**, `coed-api:live` was verified on Lambda **17** from
 [PR #186](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/186),
