@@ -1,5 +1,6 @@
 import faculty from '../src/shared/faculty-criteria.js';
 import test from 'node:test';
+import { createDisposablePublicDatabase } from './helpers/disposable-public-database.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import pg from 'pg';
@@ -17,23 +18,21 @@ test('Coordinator Phase 1 review, retained corrections, schedule concurrency, sc
   const target=new URL(url);
   assert.ok(['127.0.0.1','localhost'].includes(target.hostname));
   assert.match(target.pathname,/_test$/);assert.notEqual(url,process.env.DATABASE_URL);
-  const schema='coord_'+randomUUID().replaceAll('-','');
   const runtimeRole='coord_runtime_'+randomUUID().replaceAll('-','');
-  const admin=new pg.Pool({connectionString:url});let pool,runtime;
+  const admin=new pg.Pool({connectionString:url});let database,pool,runtime;
   const ids=()=>randomUUID(),actor=(userId,role,studentId)=>({isAuthenticated:true,userId,role,accountStatus:'ACTIVE',studentId});
   try {
-    await admin.query(`CREATE SCHEMA ${schema}`);
-    pool=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public`});
+    database=await createDisposablePublicDatabase(admin,target,'coordinator');
+    pool=new pg.Pool({connectionString:database.connectionString});
     for(const migration of readReviewedMigrations())await pool.query(migration.sql);
     // Exercise the service with the actual least-privilege runtime policy, not
     // the table owner's implicit permission to lock or modify every column.
     await pool.query('CREATE TABLE schema_migrations(version text PRIMARY KEY, checksum text NOT NULL)');
     await admin.query(`CREATE ROLE ${runtimeRole} NOLOGIN`);
     const grants=readFileSync(new URL('../src/db/operations/v3-runtime-grants.sql',import.meta.url),'utf8')
-      .replace(/^\\set[^\n]*\n/m,'').replaceAll('public.',schema+'.').replaceAll('SCHEMA public','SCHEMA '+schema)
-      .replaceAll("'public'","'"+schema+"'").replaceAll('coed_app',runtimeRole);
+      .replace(/^\\set[^\n]*\n/m,'').replaceAll('coed_app',runtimeRole);
     await pool.query(grants);
-    runtime=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public -c role=${runtimeRole}`});
+    runtime=new pg.Pool({connectionString:database.connectionString,options:`-c role=${runtimeRole}`});
     const coordId=ids(),outsiderId=ids(),members=[ids(),ids(),ids()],studentId=ids(),studentUser=ids(),draftStudent=ids(),draftUser=ids(),cycle=ids();
     for(const [id,role] of [[coordId,'COORDINATOR'],[outsiderId,'COORDINATOR'],...members.map(id=>[id,'COMMITTEE']),[studentUser,'STUDENT'],[draftUser,'STUDENT']])
       await pool.query('INSERT INTO users(id,role) VALUES($1,$2)',[id,role]);
@@ -237,6 +236,6 @@ test('Coordinator Phase 1 review, retained corrections, schedule concurrency, sc
       assert.equal((await publisher.listNotifications(student)).notifications.filter(item=>item.event_type==='CONFIRMATION_AUTO_WAIVED').length,1);
     });
   }finally{
-    await runtime?.end();await pool?.end();await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);await admin.query(`DROP ROLE IF EXISTS ${runtimeRole}`);await admin.end();
+    await runtime?.end();await pool?.end();await database?.drop();await admin.query(`DROP ROLE IF EXISTS ${runtimeRole}`);await admin.end();
   }
 });
