@@ -50,6 +50,7 @@
 - [Committee integration verification](operations/committee-integration-verification.md): ผลผสาน PR #172 กับ academic review ของ PR #171 ในเครื่อง พร้อมข้อจำกัด regression และ release
 - [Confirmed department criteria](api/v4-confirmed-academic-criteria.md): เกณฑ์ที่เจ้าของยืนยัน 2026-11-08 — 3 หน่วยกิต, เกรดสูงสุดขั้นต่ำ C และ CS213/CS216 ตามภาค; เผยแพร่ version 1 สำหรับ 61/66 ในรอบ 2569/1 เมื่อ Nov 10; สถานะล่าสุดดู current deployment
 - [Partner directory operations](operations/partner-directory.md): ข้อมูลบริษัทและ privacy boundary
+- [V6-01 Directory performance](operations/issue-195-directory-performance.md) ผล Before–After ของ public directory บนเครื่องและวิธีวัดซ้ำ
 - [PR #175 release evidence](operations/coordinator-review-results-release.md): RDS 023/024, policy publication, API15/Amplify38 และข้อจำกัดการตรวจรับจริง
 - [Load-test DB preparation](operations/loadtest-rds-preparation.md) และ [local verification](operations/loadtest-preparation-verification.md): งานฐานจำลองของรณกฤต, input/handoff, monitoring และ CI; แยกผล local ออกจาก B1/B2a/B2b ตามวันที่ ไม่ใช่การอนุมัติ cloud/load test รอบใหม่
 - [Local release candidate](operations/v4-local-release-candidate.md): การแพ็กและ release gate ไม่ใช่คำสั่ง Deploy อัตโนมัติ
