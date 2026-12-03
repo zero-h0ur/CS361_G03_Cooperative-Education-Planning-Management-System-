@@ -18,11 +18,37 @@ function mockDb(initialData = {}) {
     phase1_schedule_events: initialData.events || [],
     phase1_notifications: initialData.notifications || [],
     students: initialData.students || [],
-    selection_cohorts: initialData.cohorts || []
+    selection_cohorts: initialData.cohorts || [],
+    phase1_intake_controls: initialData.intakeControls || null,
+    phase1_intake_control_events: initialData.intakeEvents || []
   };
 
   const client = {
     query: async (sql, params = []) => {
+      if (sql.includes("to_regclass(current_schema() || '.phase1_intake_controls')")) {
+        return { rows: [{ ready: Array.isArray(tables.phase1_intake_controls) }] };
+      }
+      if (sql.includes('FROM phase1_intake_controls WHERE cycle_id=$1')) {
+        const row = (tables.phase1_intake_controls || []).find(x => x.cycle_id === params[0]);
+        return { rows: row ? [{ ...row }] : [] };
+      }
+      if (sql.includes('FROM phase1_intake_control_events WHERE cycle_id=$1')) {
+        const ev = [...tables.phase1_intake_control_events]
+          .reverse()
+          .find(x => x.cycle_id === params[0] &&
+            x.next_state?.mode === 'CLOSED' &&
+            ['MANUAL_OPEN', 'SCHEDULED'].includes(x.previous_state?.mode));
+        if (!ev) return { rows: [] };
+        const prevClose = ev.previous_state?.closes_at ? Date.parse(ev.previous_state.closes_at) : null;
+        const nextUpdated = ev.next_state?.updated_at ? Date.parse(ev.next_state.updated_at) : null;
+        const closesMs = prevClose !== null && nextUpdated !== null ? Math.min(prevClose, nextUpdated) : (prevClose ?? nextUpdated);
+        return {
+          rows: [{
+            opens_at: ev.previous_state?.opens_at || null,
+            closes_at: closesMs !== null ? new Date(closesMs).toISOString() : null
+          }]
+        };
+      }
       if (sql.includes('FROM pg_trigger')) return { rows: [{ ready: true }] };
       // Advisory locks and transactions
       if (
@@ -81,13 +107,28 @@ function mockDb(initialData = {}) {
       if (sql.startsWith('UPDATE phase1_cycle_windows')) {
         const idx = tables.phase1_cycle_windows.findIndex(x => x.cycle_id === params[0]);
         if (idx >= 0) {
-          if (sql.includes('announced_at = $2')) {
-            // announce
-            tables.phase1_cycle_windows[idx].announced_at = params[1];
-            tables.phase1_cycle_windows[idx].announced_by = params[2];
-            tables.phase1_cycle_windows[idx].confirmation_opens_at = params[3];
-            tables.phase1_cycle_windows[idx].confirmation_closes_at = params[4];
-            tables.phase1_cycle_windows[idx].version = params[5];
+          if (sql.includes('announced_at =')) {
+            // announce (with opens_at/closes_at sync + DB constraint check)
+            const opensAt = params[1];
+            const closesAt = params[2];
+            const announcedAt = params[3];
+            const announcedBy = params[4];
+            const confOpensAt = params[5];
+            const confClosesAt = params[6];
+            const version = params[7];
+            if (Date.parse(closesAt) <= Date.parse(opensAt)) {
+              throw new Error('chk_phase1_cycle_windows_order violated');
+            }
+            if (confClosesAt && Date.parse(confClosesAt) <= Date.parse(closesAt)) {
+              throw new Error('chk_phase1_cycle_windows_confirmation violated');
+            }
+            tables.phase1_cycle_windows[idx].opens_at = opensAt;
+            tables.phase1_cycle_windows[idx].closes_at = closesAt;
+            tables.phase1_cycle_windows[idx].announced_at = announcedAt;
+            tables.phase1_cycle_windows[idx].announced_by = announcedBy;
+            tables.phase1_cycle_windows[idx].confirmation_opens_at = confOpensAt;
+            tables.phase1_cycle_windows[idx].confirmation_closes_at = confClosesAt;
+            tables.phase1_cycle_windows[idx].version = version;
           } else {
             // update schedule
             tables.phase1_cycle_windows[idx].opens_at = params[1];
@@ -505,4 +546,126 @@ test('Batch Sweep & Lazy Evaluation: Overdue confirmations are automatically wai
   const coordActor = { isAuthenticated: true, userId: coordId, role: 'COORDINATOR' };
   const sweepRes = await service.processExpiredConfirmations(coordActor, cycleId);
   assert.equal(sweepRes.processed, true);
+});
+
+test('Controlled Round Sync: announceResults overrides +30-day placeholder closes_at with closed intake period', async () => {
+  const coordId = randomUUID();
+  const coordActor = { isAuthenticated: true, userId: coordId, role: 'COORDINATOR' };
+  const nowIso = '2026-12-03T15:45:00.000Z';
+
+  // Case 1: Round created with +30-day window placeholder, then SCHEDULED intake expired today (DEMO3 scenario)
+  const scheduledCycleId = randomUUID();
+  const scheduledDb = mockDb({
+    users: [{ id: coordId, role: 'COORDINATOR', account_status: 'ACTIVE' }],
+    cohorts: [{ cycle_id: scheduledCycleId, coordinator_id: coordId, status: 'ACTIVE' }],
+    rounds: [{ id: scheduledCycleId, name: 'DEMO3', status: 'OPEN' }],
+    windows: [{
+      cycle_id: scheduledCycleId,
+      opens_at: '2026-12-03T15:34:54.670Z',
+      closes_at: '2027-01-02T15:34:54.670Z', // +30 days placeholder from create_coordinator_round
+      version: 1,
+      announced_at: null
+    }],
+    intakeControls: [{
+      cycle_id: scheduledCycleId,
+      mode: 'SCHEDULED',
+      version: 3,
+      opens_at: '2026-12-03T15:34:00.000Z',
+      closes_at: '2026-12-03T15:40:00.000Z',
+      server_time: nowIso
+    }]
+  });
+  const scheduledSvc = new Phase1ScheduleService({ pool: scheduledDb.pool, now: () => new Date(nowIso) });
+
+  // Rejects if confirmation_closes_at <= real intake closes_at (even if > opens_at)
+  await assert.rejects(
+    scheduledSvc.announceResults(coordActor, scheduledCycleId, {
+      operation_id: randomUUID(),
+      expected_version: 1,
+      confirmation_opens_at: '2026-12-03T15:46:00.000Z',
+      confirmation_closes_at: '2026-12-03T15:40:00.000Z'
+    }),
+    e => e.statusCode === 400
+  );
+
+  // Succeeds with same-day confirmation deadline (before +30-day placeholder) and syncs phase1_cycle_windows
+  const scheduledRes = await scheduledSvc.announceResults(coordActor, scheduledCycleId, {
+    operation_id: randomUUID(),
+    expected_version: 1,
+    confirmation_opens_at: '2026-12-03T15:47:00.000Z',
+    confirmation_closes_at: '2026-12-03T15:50:00.000Z'
+  });
+  assert.equal(scheduledRes.version, 2);
+  assert.equal(scheduledDb.tables.phase1_cycle_windows[0].opens_at, '2026-12-03T15:34:00.000Z');
+  assert.equal(scheduledDb.tables.phase1_cycle_windows[0].closes_at, '2026-12-03T15:40:00.000Z');
+
+  // Case 2: Round created with +30-day placeholder, MANUAL_OPEN then CLOSED via control events
+  const manualCycleId = randomUUID();
+  const manualDb = mockDb({
+    users: [{ id: coordId, role: 'COORDINATOR', account_status: 'ACTIVE' }],
+    cohorts: [{ cycle_id: manualCycleId, coordinator_id: coordId, status: 'ACTIVE' }],
+    rounds: [{ id: manualCycleId, name: 'DEMO-MANUAL', status: 'OPEN' }],
+    windows: [{
+      cycle_id: manualCycleId,
+      opens_at: '2026-12-03T15:00:00.000Z',
+      closes_at: '2027-01-02T15:00:00.000Z',
+      version: 1,
+      announced_at: null
+    }],
+    intakeControls: [{
+      cycle_id: manualCycleId,
+      mode: 'CLOSED',
+      version: 3,
+      opens_at: null,
+      closes_at: null,
+      server_time: nowIso
+    }],
+    intakeEvents: [{
+      cycle_id: manualCycleId,
+      previous_state: { mode: 'MANUAL_OPEN', opens_at: '2026-12-03T15:10:00.000Z', closes_at: null },
+      next_state: { mode: 'CLOSED', updated_at: '2026-12-03T15:30:00.000Z' }
+    }]
+  });
+  const manualSvc = new Phase1ScheduleService({ pool: manualDb.pool, now: () => new Date(nowIso) });
+  await manualSvc.announceResults(coordActor, manualCycleId, {
+    operation_id: randomUUID(),
+    expected_version: 1,
+    confirmation_opens_at: '2026-12-03T15:46:00.000Z',
+    confirmation_closes_at: '2026-12-03T15:55:00.000Z'
+  });
+  assert.equal(manualDb.tables.phase1_cycle_windows[0].opens_at, '2026-12-03T15:10:00.000Z');
+  assert.equal(manualDb.tables.phase1_cycle_windows[0].closes_at, '2026-12-03T15:30:00.000Z');
+
+  // Case 3: Newly created CLOSED v1 round (never opened) rejects despite +30-day placeholder
+  const unopenedCycleId = randomUUID();
+  const unopenedDb = mockDb({
+    users: [{ id: coordId, role: 'COORDINATOR', account_status: 'ACTIVE' }],
+    cohorts: [{ cycle_id: unopenedCycleId, coordinator_id: coordId, status: 'ACTIVE' }],
+    rounds: [{ id: unopenedCycleId, name: 'UNOPENED', status: 'OPEN' }],
+    windows: [{
+      cycle_id: unopenedCycleId,
+      opens_at: '2026-12-03T15:00:00.000Z',
+      closes_at: '2027-01-02T15:00:00.000Z',
+      version: 1,
+      announced_at: null
+    }],
+    intakeControls: [{
+      cycle_id: unopenedCycleId,
+      mode: 'CLOSED',
+      version: 1,
+      opens_at: null,
+      closes_at: null,
+      server_time: nowIso
+    }]
+  });
+  const unopenedSvc = new Phase1ScheduleService({ pool: unopenedDb.pool, now: () => new Date(nowIso) });
+  await assert.rejects(
+    unopenedSvc.announceResults(coordActor, unopenedCycleId, {
+      operation_id: randomUUID(),
+      expected_version: 1,
+      confirmation_opens_at: '2026-12-03T15:46:00.000Z',
+      confirmation_closes_at: '2026-12-03T15:55:00.000Z'
+    }),
+    e => e.statusCode === 422 && e.message.includes('ยังไม่มีประวัติเปิดและปิดรับสมัครของรอบนี้')
+  );
 });
