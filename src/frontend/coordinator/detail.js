@@ -4,7 +4,7 @@ import {createWorkspaceIcon} from '../ui/workspace-presentation.js';
 import {el,text,score,date,button,badge,rows,table,note,dialog} from './components.js';
 const {GROUPS,EXTRAS,GRADES,POSITIONS}=form;
 export const TABS=[['summary','สรุปใบสมัคร'],['grades','ผลการเรียน'],['documents','เอกสารแนบ'],['skills','งานและทักษะ'],['declarations','คุณสมบัติ 7 ข้อ']];
-const coreDocumentKinds=[['resume','Resume / CV'],['transcript','Transcript'],['photo','รูปถ่ายนักศึกษา']];
+const coreDocumentKinds=[['resume','CV'],['transcript','Transcript'],['photo','รูปถ่ายนักศึกษา']];
 const legacyConductKind=['conduct','ใบรับรองความประพฤติ'];
 const allDocumentKinds=[...coreDocumentKinds,legacyConductKind];
 const grade=value=>value===null || value===undefined || value===''?'—':GRADES.find(([p])=>Number(p)===Number(value))?.[1] || text(value);

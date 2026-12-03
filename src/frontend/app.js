@@ -11,6 +11,12 @@ import { createStudentProfileClient } from './student/profile-client.js';
 import { createWorkflowClient } from './workflow/workflow-client.js';
 import { createApplicationClient } from './student/application-client.js';
 import { createTuAuthClients } from './tu-auth-fallback.js';
+import {
+  TU_AUTH_STORAGE_KEYS,
+  clearTuAuthStorage as clearTuStorage,
+  getTuAccessToken,
+  isTuAuthActive as hasTuAuthSession
+} from './auth/tu-browser-session.js';
 
 const root = document.getElementById('authenticatedApp');
 
@@ -19,12 +25,7 @@ if (root) {
     const config = window.CO_ED_CONFIG || {};
     const authClient = createAmplifyAuthClient({ config: config.auth });
 
-    const clearTuAuthStorage = () => {
-      for (const key of ['co-ed:access-token', 'co-ed:auth-mode', 'co-ed:tu-profile', 'co-ed:tu-response']) {
-        window.sessionStorage?.removeItem(key);
-        window.localStorage?.removeItem(key);
-      }
-    };
+    const clearTuAuthStorage = () => clearTuStorage(window);
 
     // If returning from Cognito OAuth callback (?code=...), clear any leftover TU Auth session first
     if (typeof window.location?.search === 'string' && /[?&](code|error)=/.test(window.location.search)) {
@@ -32,17 +33,14 @@ if (root) {
     }
 
     // Old persistent tokens are not used. Preserve legacy application text for opt-in recovery.
-    for (const key of ['co-ed:access-token','co-ed:auth-mode','co-ed:tu-profile','co-ed:tu-response']) {
+    for (const key of TU_AUTH_STORAGE_KEYS) {
       window.localStorage?.removeItem(key);
     }
-    const isTuAuthActive = () => window.sessionStorage?.getItem('co-ed:auth-mode') === 'tu-auth' &&
-      Boolean(window.sessionStorage?.getItem('co-ed:access-token'));
+    const isTuAuthActive = () => hasTuAuthSession(window);
 
     const getAccessToken = async (options) => {
-      if (isTuAuthActive()) {
-        const tuToken = window.sessionStorage?.getItem('co-ed:access-token');
-        if (tuToken) return tuToken;
-      }
+      const tuToken = getTuAccessToken(window);
+      if (tuToken) return tuToken;
       return authClient.getAccessToken(options);
     };
 

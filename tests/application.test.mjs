@@ -22,7 +22,7 @@ const {getPermissionScope,ACTIONS}=require('../src/api/services/authorization-se
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const pdf=Buffer.from('%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF\n');
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
-const docName=(kind,studentNumber='TEST141001')=>kind==='photo'?`${studentNumber}.png`:kind==='resume'?`CV-${studentNumber}.pdf`:`${studentNumber}.pdf`;
+const docName=(kind,studentNumber='TEST141001')=>kind==='photo'?`${studentNumber}.png`:kind==='resume'?`CV-${studentNumber}.pdf`:`Transcript-${studentNumber}.pdf`;
 const metadata=(kind,bytes=pdf,studentNumber='TEST141001')=>({kind,filename:docName(kind,studentNumber),content_type:kind==='photo'?'image/png':'application/pdf',byte_size:bytes.length,checksum:digest(bytes)});
 const payload=curriculum=>({academic_criteria_acknowledgement:faculty.ID,curriculum,gpax:'3.20',declared_group_gpa:'3.00',gpax_reporting_term:'Synthetic term 3/2568',
   name_prefix:'นาย',thai_full_name:'นักศึกษาสมมติ สำหรับทดสอบ',english_full_name:'Synthetic Test Student',contact_email:'contact@example.invalid',contact_address:'Synthetic address',contact_phone:'0000000000',
@@ -135,8 +135,10 @@ test('step validation contract: Thai/English names, numeric phone, 3 required do
   assert.equal(validateDocumentFilename('photo','6700000001.JPG','6700000001').valid,true);
   assert.equal(validateDocumentFilename('photo','6700000001.png','6700000001').valid,true);
   assert.equal(validateDocumentFilename('photo','other.jpg','6700000001').valid,false);
-  assert.equal(validateDocumentFilename('transcript','6700000001.pdf','6700000001').valid,true);
-  assert.equal(validateDocumentFilename('transcript','6700000001 (1).pdf','6700000001').valid,false);
+  assert.equal(validateDocumentFilename('transcript','Transcript-6700000001.pdf','6700000001').valid,true);
+  assert.equal(validateDocumentFilename('transcript','transcript-6700000001.PDF','6700000001').valid,true);
+  assert.equal(validateDocumentFilename('transcript','6700000001.pdf','6700000001').valid,false);
+  assert.equal(validateDocumentFilename('transcript','Transcript-6700000001 (1).pdf','6700000001').valid,false);
   assert.equal(validateDocumentFilename('resume','CV-6700000001.pdf','6700000001').valid,true);
   assert.equal(validateDocumentFilename('resume','cv-6700000001.PDF','6700000001').valid,true);
   assert.equal(validateDocumentFilename('resume','6700000001.pdf','6700000001').valid,false);
