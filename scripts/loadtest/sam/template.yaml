@@ -1,0 +1,241 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  CO-ED load test stack (V5). Replaces scripts/loadtest/stack-up.sh and stack-down.sh.
+  Creates an isolated copy of coed-api that connects only to the test database:
+  Lambda coed-api-loadtest, HTTP API coed-loadtest-api with the JWT authorizer,
+  a CloudWatch log group and the coed-loadtest dashboard. Deploy with sam-up.sh,
+  remove with sam-down.sh. RDS, Secret, security groups and Cognito users stay outside this stack.
+
+Parameters:
+  # Copied from coed-api:live by sam-up.sh
+  Runtime: {Type: String, AllowedValues: [nodejs20.x, nodejs22.x]}
+  Handler: {Type: String}
+  MemorySize: {Type: Number, MinValue: 128, MaxValue: 10240}
+  Timeout: {Type: Number, MinValue: 1, MaxValue: 900}
+  Architecture: {Type: String, AllowedValues: [x86_64, arm64]}
+  SubnetIds: {Type: 'List<AWS::EC2::Subnet::Id>'}
+  SecurityGroupIds: {Type: 'List<AWS::EC2::SecurityGroup::Id>'}
+  ReservedConcurrency: {Type: Number, MinValue: 1}
+  JwtIssuer: {Type: String, Description: Issuer of the production HTTP API JWT authorizer}
+  JwtAudience: {Type: CommaDelimitedList, Description: Audience of the production HTTP API JWT authorizer}
+  ThrottlingBurstLimit: {Type: Number, Default: -1, Description: '-1 means no stage throttling'}
+  ThrottlingRateLimit: {Type: Number, Default: -1, Description: '-1 means no stage throttling'}
+
+  # Test database only. sam-up.sh refuses values that match production.
+  TestDbHost: {Type: String}
+  TestDbSecretArn: {Type: String, AllowedPattern: '^arn:aws:secretsmanager:ap-southeast-2:[0-9]{12}:secret:.+$'}
+  TestDbName: {Type: String, Default: coed}
+  TestDbUser: {Type: String, Default: coed_app, AllowedPattern: '^(?!postgres$).+'}
+  TestDbPort: {Type: String, Default: '5432'}
+  TestDbInstanceId: {Type: String, Default: coed-loadtest-db}
+  LogRetentionDays: {Type: Number, Default: 7, AllowedValues: [1, 3, 5, 7, 14, 30]}
+
+  # Other environment values copied from coed-api:live. Empty means the variable is not set.
+  AppEnv: {Type: String, Default: ''}
+  AppOrigin: {Type: String, Default: ''}
+  AuthIssuer: {Type: String, Default: ''}
+  AuthAudience: {Type: String, Default: ''}
+  CognitoIssuer: {Type: String, Default: ''}
+  CognitoClientId: {Type: String, Default: ''}
+  ApplicationStorage: {Type: String, Default: ''}
+  ApplicationBucket: {Type: String, Default: ''}
+  ApplicationRegion: {Type: String, Default: ''}
+  DbSslCaFile: {Type: String, Default: ''}
+  IntakePilot: {Type: String, Default: ''}
+  IntakeAudience: {Type: String, Default: ''}
+  IntakeControlsRequired: {Type: String, Default: ''}
+  CoordinatorReviewEnabled: {Type: String, Default: ''}
+  CommitteeHandoffEnabled: {Type: String, Default: ''}
+  TuOnboardingEnabled: {Type: String, Default: ''}
+  TuAuthPublicKey: {Type: String, Default: '', NoEcho: true}
+  TuAuthIssuer: {Type: String, Default: ''}
+  TuAuthKeyId: {Type: String, Default: ''}
+  TuAuthClientId: {Type: String, Default: ''}
+  TuSessionFunctionArn: {Type: String, Default: ''}
+  TuLoginMaintenance: {Type: String, Default: ''}
+  Phase1TeamsJoinUrl: {Type: String, Default: ''}
+  DbPoolMax: {Type: String, Default: ''}
+  DbQueryTimeout: {Type: String, Default: ''}
+  DbIdleTimeout: {Type: String, Default: ''}
+  DbConnTimeout: {Type: String, Default: ''}
+  Stage: {Type: String, Default: ''}
+  NodeEnv: {Type: String, Default: ''}
+
+Conditions:
+  HasThrottle: !And
+    - !Not [!Equals [!Ref ThrottlingBurstLimit, -1]]
+    - !Not [!Equals [!Ref ThrottlingRateLimit, -1]]
+  HasAppEnv: !Not [!Equals [!Ref AppEnv, '']]
+  HasAppOrigin: !Not [!Equals [!Ref AppOrigin, '']]
+  HasAuthIssuer: !Not [!Equals [!Ref AuthIssuer, '']]
+  HasAuthAudience: !Not [!Equals [!Ref AuthAudience, '']]
+  HasCognitoIssuer: !Not [!Equals [!Ref CognitoIssuer, '']]
+  HasCognitoClientId: !Not [!Equals [!Ref CognitoClientId, '']]
+  HasApplicationStorage: !Not [!Equals [!Ref ApplicationStorage, '']]
+  HasApplicationBucket: !Not [!Equals [!Ref ApplicationBucket, '']]
+  HasApplicationRegion: !Not [!Equals [!Ref ApplicationRegion, '']]
+  HasDbSslCaFile: !Not [!Equals [!Ref DbSslCaFile, '']]
+  HasIntakePilot: !Not [!Equals [!Ref IntakePilot, '']]
+  HasIntakeAudience: !Not [!Equals [!Ref IntakeAudience, '']]
+  HasIntakeControlsRequired: !Not [!Equals [!Ref IntakeControlsRequired, '']]
+  HasCoordinatorReviewEnabled: !Not [!Equals [!Ref CoordinatorReviewEnabled, '']]
+  HasCommitteeHandoffEnabled: !Not [!Equals [!Ref CommitteeHandoffEnabled, '']]
+  HasTuOnboardingEnabled: !Not [!Equals [!Ref TuOnboardingEnabled, '']]
+  HasTuAuthPublicKey: !Not [!Equals [!Ref TuAuthPublicKey, '']]
+  HasTuAuthIssuer: !Not [!Equals [!Ref TuAuthIssuer, '']]
+  HasTuAuthKeyId: !Not [!Equals [!Ref TuAuthKeyId, '']]
+  HasTuAuthClientId: !Not [!Equals [!Ref TuAuthClientId, '']]
+  HasTuSessionFunctionArn: !Not [!Equals [!Ref TuSessionFunctionArn, '']]
+  HasTuLoginMaintenance: !Not [!Equals [!Ref TuLoginMaintenance, '']]
+  HasPhase1TeamsJoinUrl: !Not [!Equals [!Ref Phase1TeamsJoinUrl, '']]
+  HasDbPoolMax: !Not [!Equals [!Ref DbPoolMax, '']]
+  HasDbQueryTimeout: !Not [!Equals [!Ref DbQueryTimeout, '']]
+  HasDbIdleTimeout: !Not [!Equals [!Ref DbIdleTimeout, '']]
+  HasDbConnTimeout: !Not [!Equals [!Ref DbConnTimeout, '']]
+  HasStage: !Not [!Equals [!Ref Stage, '']]
+  HasNodeEnv: !Not [!Equals [!Ref NodeEnv, '']]
+
+Resources:
+  LoadtestLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: /aws/lambda/coed-api-loadtest
+      RetentionInDays: !Ref LogRetentionDays
+
+  LoadtestFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: LoadtestLogGroup
+    Properties:
+      FunctionName: coed-api-loadtest
+      Description: Isolated copy of coed-api:live for load tests. Test database only.
+      CodeUri: ../../../tmp/loadtest/code.zip
+      Runtime: !Ref Runtime
+      Handler: !Ref Handler
+      MemorySize: !Ref MemorySize
+      Timeout: !Ref Timeout
+      Architectures: [!Ref Architecture]
+      ReservedConcurrentExecutions: !Ref ReservedConcurrency
+      VpcConfig:
+        SubnetIds: !Ref SubnetIds
+        SecurityGroupIds: !Ref SecurityGroupIds
+      Policies:
+        - AWSLambdaVPCAccessExecutionRole
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: ReadLoadtestDbSecretOnly
+              Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Ref TestDbSecretArn
+      Environment:
+        Variables:
+          DB_HOST: !Ref TestDbHost
+          DB_SECRET_ARN: !Ref TestDbSecretArn
+          DB_NAME: !Ref TestDbName
+          DB_USER: !Ref TestDbUser
+          DB_PORT: !Ref TestDbPort
+          COED_API_MAINTENANCE: 'off'
+          APP_ENV: !If [HasAppEnv, !Ref AppEnv, !Ref AWS::NoValue]
+          APP_ORIGIN: !If [HasAppOrigin, !Ref AppOrigin, !Ref AWS::NoValue]
+          AUTH_ISSUER: !If [HasAuthIssuer, !Ref AuthIssuer, !Ref AWS::NoValue]
+          AUTH_AUDIENCE: !If [HasAuthAudience, !Ref AuthAudience, !Ref AWS::NoValue]
+          COGNITO_ISSUER: !If [HasCognitoIssuer, !Ref CognitoIssuer, !Ref AWS::NoValue]
+          COGNITO_CLIENT_ID: !If [HasCognitoClientId, !Ref CognitoClientId, !Ref AWS::NoValue]
+          CO_ED_APPLICATION_STORAGE: !If [HasApplicationStorage, !Ref ApplicationStorage, !Ref AWS::NoValue]
+          CO_ED_APPLICATION_BUCKET: !If [HasApplicationBucket, !Ref ApplicationBucket, !Ref AWS::NoValue]
+          CO_ED_APPLICATION_REGION: !If [HasApplicationRegion, !Ref ApplicationRegion, !Ref AWS::NoValue]
+          DB_SSL_CA_FILE: !If [HasDbSslCaFile, !Ref DbSslCaFile, !Ref AWS::NoValue]
+          COED_INTAKE_PILOT: !If [HasIntakePilot, !Ref IntakePilot, !Ref AWS::NoValue]
+          COED_INTAKE_AUDIENCE: !If [HasIntakeAudience, !Ref IntakeAudience, !Ref AWS::NoValue]
+          COED_INTAKE_CONTROLS_REQUIRED: !If [HasIntakeControlsRequired, !Ref IntakeControlsRequired, !Ref AWS::NoValue]
+          COED_COORDINATOR_REVIEW_ENABLED: !If [HasCoordinatorReviewEnabled, !Ref CoordinatorReviewEnabled, !Ref AWS::NoValue]
+          COED_COMMITTEE_HANDOFF_ENABLED: !If [HasCommitteeHandoffEnabled, !Ref CommitteeHandoffEnabled, !Ref AWS::NoValue]
+          TU_ONBOARDING_ENABLED: !If [HasTuOnboardingEnabled, !Ref TuOnboardingEnabled, !Ref AWS::NoValue]
+          TU_AUTH_PUBLIC_KEY: !If [HasTuAuthPublicKey, !Ref TuAuthPublicKey, !Ref AWS::NoValue]
+          TU_AUTH_ISSUER: !If [HasTuAuthIssuer, !Ref TuAuthIssuer, !Ref AWS::NoValue]
+          TU_AUTH_KEY_ID: !If [HasTuAuthKeyId, !Ref TuAuthKeyId, !Ref AWS::NoValue]
+          TU_AUTH_CLIENT_ID: !If [HasTuAuthClientId, !Ref TuAuthClientId, !Ref AWS::NoValue]
+          TU_SESSION_FUNCTION_ARN: !If [HasTuSessionFunctionArn, !Ref TuSessionFunctionArn, !Ref AWS::NoValue]
+          TU_LOGIN_MAINTENANCE: !If [HasTuLoginMaintenance, !Ref TuLoginMaintenance, !Ref AWS::NoValue]
+          PHASE1_TEAMS_JOIN_URL: !If [HasPhase1TeamsJoinUrl, !Ref Phase1TeamsJoinUrl, !Ref AWS::NoValue]
+          DB_POOL_MAX: !If [HasDbPoolMax, !Ref DbPoolMax, !Ref AWS::NoValue]
+          DB_QUERY_TIMEOUT: !If [HasDbQueryTimeout, !Ref DbQueryTimeout, !Ref AWS::NoValue]
+          DB_IDLE_TIMEOUT: !If [HasDbIdleTimeout, !Ref DbIdleTimeout, !Ref AWS::NoValue]
+          DB_CONN_TIMEOUT: !If [HasDbConnTimeout, !Ref DbConnTimeout, !Ref AWS::NoValue]
+          STAGE: !If [HasStage, !Ref Stage, !Ref AWS::NoValue]
+          NODE_ENV: !If [HasNodeEnv, !Ref NodeEnv, !Ref AWS::NoValue]
+      Tags:
+        purpose: loadtest
+      Events:
+        DirectoryList:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref LoadtestHttpApi
+            Method: GET
+            Path: /api/directory/companies
+        DirectoryDetail:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref LoadtestHttpApi
+            Method: GET
+            Path: /api/directory/companies/{id}
+        AuthenticatedV3:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref LoadtestHttpApi
+            Method: ANY
+            Path: /api/v3/{proxy+}
+            Auth:
+              Authorizer: CoedJwt
+              AuthorizationScopes: [coed-api/access]
+
+  LoadtestHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Name: coed-loadtest-api
+      StageName: $default
+      Auth:
+        Authorizers:
+          CoedJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Ref JwtIssuer
+              audience: !Ref JwtAudience
+      DefaultRouteSettings: !If
+        - HasThrottle
+        - ThrottlingBurstLimit: !Ref ThrottlingBurstLimit
+          ThrottlingRateLimit: !Ref ThrottlingRateLimit
+        - !Ref AWS::NoValue
+      Tags:
+        purpose: loadtest
+
+  LoadtestDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: coed-loadtest
+      DashboardBody: !Sub
+        - |
+          {"widgets":[
+          {"type":"metric","x":0,"y":0,"width":12,"height":6,"properties":{"title":"Lambda (test): Invocations / Errors / Throttles","region":"${AWS::Region}","period":60,"stat":"Sum","view":"timeSeries","metrics":[["AWS/Lambda","Invocations","FunctionName","${Fn}"],[".","Errors",".","."],[".","Throttles",".","."]]}},
+          {"type":"metric","x":12,"y":0,"width":12,"height":6,"properties":{"title":"Lambda ConcurrentExecutions (test / production / account)","region":"${AWS::Region}","period":60,"stat":"Maximum","view":"timeSeries","metrics":[["AWS/Lambda","ConcurrentExecutions","FunctionName","${Fn}",{"label":"test"}],["...","coed-api",{"label":"production"}],["AWS/Lambda","ConcurrentExecutions",{"label":"account"}]]}},
+          {"type":"metric","x":0,"y":6,"width":12,"height":6,"properties":{"title":"Lambda (test): Duration p95 (ms)","region":"${AWS::Region}","period":60,"stat":"p95","view":"timeSeries","metrics":[["AWS/Lambda","Duration","FunctionName","${Fn}"]]}},
+          {"type":"metric","x":12,"y":6,"width":12,"height":6,"properties":{"title":"API (test): Count / 4xx / 5xx","region":"${AWS::Region}","period":60,"stat":"Sum","view":"timeSeries","metrics":[["AWS/ApiGateway","Count","ApiId","${Api}"],[".","4xx",".","."],[".","5xx",".","."]]}},
+          {"type":"metric","x":0,"y":12,"width":12,"height":6,"properties":{"title":"API (test): Latency p95 (ms)","region":"${AWS::Region}","period":60,"stat":"p95","view":"timeSeries","metrics":[["AWS/ApiGateway","Latency","ApiId","${Api}"]]}},
+          {"type":"metric","x":12,"y":12,"width":12,"height":6,"properties":{"title":"RDS (test): CPUUtilization (%)","region":"${AWS::Region}","period":60,"stat":"Maximum","view":"timeSeries","metrics":[["AWS/RDS","CPUUtilization","DBInstanceIdentifier","${Db}"]]}},
+          {"type":"metric","x":0,"y":18,"width":12,"height":6,"properties":{"title":"RDS (test): DatabaseConnections","region":"${AWS::Region}","period":60,"stat":"Maximum","view":"timeSeries","metrics":[["AWS/RDS","DatabaseConnections","DBInstanceIdentifier","${Db}"]]}},
+          {"type":"metric","x":12,"y":18,"width":12,"height":6,"properties":{"title":"RDS (test): FreeableMemory","region":"${AWS::Region}","period":60,"stat":"Minimum","view":"timeSeries","metrics":[["AWS/RDS","FreeableMemory","DBInstanceIdentifier","${Db}"]]}}
+          ]}
+        - Fn: !Ref LoadtestFunction
+          Api: !Ref LoadtestHttpApi
+          Db: !Ref TestDbInstanceId
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the test HTTP API
+    Value: !Sub https://${LoadtestHttpApi}.execute-api.${AWS::Region}.amazonaws.com
+  FunctionName:
+    Value: !Ref LoadtestFunction
+  DashboardUrl:
+    Value: !Sub https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards/dashboard/coed-loadtest

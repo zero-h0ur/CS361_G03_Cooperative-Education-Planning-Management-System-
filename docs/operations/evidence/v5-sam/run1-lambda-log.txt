@@ -1,0 +1,4 @@
+2026-12-03T18:14:47 INIT_START Runtime Version: nodejs:22.mainline.v182	Runtime Version ARN: arn:aws:lambda:ap-southeast-2::runtime:a4b7d2825c067554dcd9a68bb6e8fbef0284d5b17d4f9b0b274a3e2f70257795
+2026-12-03T18:14:47 START RequestId: 590e5265-a279-4597-b06b-44b8cb5feae6 Version: $LATEST
+2026-12-03T18:14:48 END RequestId: 590e5265-a279-4597-b06b-44b8cb5feae6
+2026-12-03T18:14:48 REPORT RequestId: 590e5265-a279-4597-b06b-44b8cb5feae6	Duration: 176.62 ms	Billed Duration: 502 ms	Memory Size: 256 MB	Max Memory Used: 92 MB	Init Duration: 324.56 ms

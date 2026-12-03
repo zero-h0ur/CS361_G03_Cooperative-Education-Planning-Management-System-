@@ -48,6 +48,7 @@
 | --- | --- |
 | ขอบเขตที่ทำอัตโนมัติ ขั้นตอนที่ผู้ดูแลเตรียมเอง การจัดการ Secrets และวิธีสร้าง PostgreSQL 16 ใหม่ในเครื่อง | [คู่มือ Load Test](../../scripts/loadtest/README.md) |
 | สคริปต์สร้างและลบชุดทดสอบ AWS ที่ประกอบด้วย Lambda, HTTP API, CloudWatch Dashboard และ IAM role ทดสอบ | [stack-up.sh](../../scripts/loadtest/stack-up.sh) · [stack-down.sh](../../scripts/loadtest/stack-down.sh) |
+| Template ของ AWS SAM ที่ใช้แทน stack-up.sh และ stack-down.sh พร้อมสคริปต์ตรวจก่อน deploy และลบ | [template.yaml](../../scripts/loadtest/sam/template.yaml) · [sam-up.sh](../../scripts/loadtest/sam/sam-up.sh) · [sam-down.sh](../../scripts/loadtest/sam/sam-down.sh) · [คู่มือ SAM](../../scripts/loadtest/sam/README.md) |
 | Workflow ตรวจสคริปต์และทดสอบด้วย PostgreSQL 16 แยกตามชุด | [V4 verification workflow](../../.github/workflows/v4-verification.yml) |
 
 ### E06 — ผลสร้างชุดทดสอบซ้ำ
@@ -56,6 +57,7 @@
 | --- | --- | --- |
 | ในเครื่อง วันที่ 3 ธ.ค. 2569 ใช้ Node.js 22.23.4 และ PostgreSQL 16.15 จาก source commit `c22afa2` | สร้าง PostgreSQL ใหม่ตาม README สองรอบ ใช้ข้อมูลสังเคราะห์ ผล **12/12 ทั้งสองรอบ, 0 skip** และตรวจว่าลบ container ครบ การทดสอบใช้ Lambda handler ในเครื่องและ Gateway claims จำลอง | [คำสั่งและผล V5](../operations/loadtest-preparation-verification.md#v5-194-local-repeat-verification) · [PR #201](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/201) |
 | ชุด AWS แยกสำหรับ Module 10 รอบ พ.ย. 2569 | มีบันทึกการสร้างชุดทดสอบ ผล smoke และผลตรวจหลังลบทรัพยากร หลักฐานชุดนี้มาจากการรันรอบเดิม | [PR #182 สร้างชุดทดสอบและ smoke](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/182) · [ผล Module 10](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/issues/181#issuecomment-6972929844) · [ผลตรวจหลังลบ](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/issues/181#issuecomment-7028092264) |
+| AWS ด้วย SAM วันที่ 4 ธ.ค. 2569 สองรอบ ไม่มี RDS ทดสอบ ใช้โค้ด `coed-api:live` รุ่น 21 | สร้าง stack `coed-loadtest` จากคำสั่งเดิมสองรอบ ทรัพยากร 9 รายการ `CREATE_COMPLETE` ทั้งสองรอบ `/api/v3` ไม่มี token ได้ 401 directory ได้ 500 เพราะไม่มีฐานข้อมูล และลบแล้วไม่เหลือทรัพยากรทั้งสองรอบ | [ผลรันและข้อจำกัด](../../scripts/loadtest/sam/README.md#ผลสร้างและลบซ้ำบน-aws-วันที่-4-ธค-2569) · [log รอบ 1](../operations/evidence/v5-sam/run1-up.log) · [log รอบ 2](../operations/evidence/v5-sam/run2-up.log) |
 
 ### E07 — ขั้นตอน CI และผลตรวจ
 
