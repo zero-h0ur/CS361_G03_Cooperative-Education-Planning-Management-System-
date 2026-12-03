@@ -400,7 +400,8 @@ class Phase1ScheduleService {
       const intake = await intakeControl.effective(client, cycleId, null);
       const intakeClosed = intake ? ['CLOSED', 'EXPIRED'].includes(intake.intake.reason) : cur && currentNow >= new Date(cur.closes_at);
       if (!intakeClosed) throw new InvalidStateTransitionError('กรุณาปิดรับสมัครก่อนประกาศผล');
-      const period = cur || await intakeControl.closedPeriod(client,cycleId,intake.intake);
+      const intakePeriod = intake ? await intakeControl.closedPeriod(client, cycleId, intake.intake) : null;
+      const period = intakePeriod || (cur && currentNow >= new Date(cur.closes_at) ? cur : null);
       if(!period)throw new InvalidStateTransitionError('ยังไม่มีประวัติเปิดและปิดรับสมัครของรอบนี้');
       if(new Date(confirmationClosesAt)<=new Date(period.closes_at))
         throw new ValidationError('วันสิ้นสุดยืนยันสิทธิ์ต้องอยู่หลังวันปิดรับสมัคร');
@@ -411,12 +412,15 @@ class Phase1ScheduleService {
       const newVersion = (cur?.version || 1) + 1;
       await client.query(
         `UPDATE phase1_cycle_windows
-         SET announced_at = $2, announced_by = $3,
-             confirmation_opens_at = $4, confirmation_closes_at = $5,
-             version = $6, updated_at = $2, updated_by = $3
+         SET opens_at = $2, closes_at = $3,
+             announced_at = $4, announced_by = $5,
+             confirmation_opens_at = $6, confirmation_closes_at = $7,
+             version = $8, updated_at = $4, updated_by = $5
          WHERE cycle_id = $1`,
         [
           cycleId,
+          period.opens_at,
+          period.closes_at,
           currentNow,
           actor.userId,
           confirmationOpensAt,
