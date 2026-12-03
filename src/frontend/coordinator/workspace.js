@@ -13,7 +13,7 @@ export function renderCoordinatorWorkspace({client,applicationClient,page='revie
   let cycleId='',cycles=[],canCreateRound=false,pageNo=1,selectedId=null,activeTab='summary',detailToken=0,queryToken=0,busy=false,dirty=false,academicDirty=false,currentSchedule=null,scheduleAttempt=null;
   let filters={search:'',state:'',curriculum:'',program_type:'',sort:page==='tracking'?'core':'newest'},searchTimer,requestController;
   const attempts=new Map(),urls=new Set();
-  let intakePanel;
+  let intakePanel,syncIntakeDisplay=null;
   const hasChanges=()=>dirty || academicDirty || intakePanel?.isDirty();
   const canLeave=()=>!(hasChanges() || busy) || window.confirm(busy?'กำลังทำรายการ ผลอาจถูกบันทึกแล้ว ต้องการออกจากหน้านี้หรือไม่?':'มีข้อมูลที่แก้ไขและยังไม่บันทึก ต้องการทิ้งการแก้ไขหรือไม่?');setLeaveGuard?.(canLeave);
   const unload=e=>{if(hasChanges()||busy){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',unload);
@@ -174,15 +174,23 @@ export function renderCoordinatorWorkspace({client,applicationClient,page='revie
     form.noValidate=true;layout.append(form,overview);content.append(layout);
     const editable=key=>Boolean(data.can_edit || reviewOnly && ['review_opens_at','review_closes_at'].includes(key));
     const value=key=>{const item=fields[key];return item?.date.value && item.time.value?`${item.date.value}T${item.time.value}:00+07:00`:null;};
+    const intakeSummary=intake=>{
+      if(!intake)return '—';
+      if(intake.mode==='SCHEDULED')return `${date(intake.opens_at,true)} – ${date(intake.closes_at,true)}`;
+      if(intake.mode==='MANUAL_OPEN')return `เปิดรับจนกว่าจะสั่งปิด (เปิดเมื่อ ${date(intake.opens_at,true)})`;
+      if(intake.mode==='CLOSED')return 'ปิดรับสมัคร';
+      return 'ยังไม่ได้จัดเตรียมรอบ';
+    };
     const preview=()=>{
       overview.replaceChildren(el('h2','','ภาพรวมกำหนดการ'),el('p','',data.cycle_name));if(dirty)overview.append(badge('PENDING','ค่าที่กำลังแก้ไข · ยังไม่บันทึก'));
-      for(const [title,start,,end] of WINDOWS){const item=el('section');item.append(el('h3','',title),el('p','',start==='opens_at'&&data.intake?'ใช้สถานะรับสมัครจากแผงด้านบน':date(value(start),true)+' – '+date(value(end),true)));
+      for(const [title,start,,end] of WINDOWS){const item=el('section');item.append(el('h3','',title),el('p','',start==='opens_at'&&data.intake?intakeSummary(data.intake):date(value(start),true)+' – '+date(value(end),true)));
         if(start==='review_opens_at' && (!data[start] || !data[end]))item.append(note('ยังไม่กำหนดช่วงพิจารณาใบสมัคร'));overview.append(item);}
       const deadline=el('section','coord-deadline');deadline.append(el('h3','','หมดเขตยืนยันสิทธิ์'),el('strong','',date(value('confirmation_closes_at'))),el('p','',value('confirmation_closes_at')?new Intl.DateTimeFormat('th-TH',{timeStyle:'short',timeZone:'Asia/Bangkok'}).format(new Date(value('confirmation_closes_at')))+' น.':'—'));overview.append(deadline);
     };
     for(const [title,start,startLabel,end,endLabel] of WINDOWS){const section=el('fieldset','coord-schedule-section');section.append(el('legend','',title));const pair=el('div','coord-schedule-pair');
       for(const [key,label] of [[start,startLabel],[end,endLabel]]){
-        const values=bangkokInput(data[key]).split('T'),d=el('input'),time=el('input'),error=el('p','coord-feedback coord-feedback--error');
+        const raw=(key==='opens_at'||key==='closes_at')&&data.intake?data.intake[key]:data[key];
+        const values=bangkokInput(raw).split('T'),d=el('input'),time=el('input'),error=el('p','coord-feedback coord-feedback--error');
         error.id='schedule-error-'+crypto.randomUUID();error.hidden=true;d.type='date';time.type='time';d.value=values[0] || '';time.value=values[1] || '';
         for(const input of [d,time]){input.required=editable(key);input.disabled=!editable(key);input.dataset.scheduleField=key;input.setAttribute('aria-describedby',error.id);
           input.addEventListener('input',()=>{dirty=true;scheduleAttempt=null;error.hidden=true;d.removeAttribute('aria-invalid');time.removeAttribute('aria-invalid');feedback(status,'มีข้อมูลที่แก้ไขและยังไม่บันทึก');preview();});}
@@ -201,6 +209,15 @@ export function renderCoordinatorWorkspace({client,applicationClient,page='revie
     const actions=el('div','coord-schedule-actions'),cancel=button('ยกเลิกการแก้ไข',()=>discard('ทิ้งการแก้กำหนดการ?',()=>{dirty=false;scheduleAttempt=null;schedulePage(currentSchedule);feedback(status,'ยกเลิกการแก้ไขแล้ว');})),save=button('บันทึกกำหนดการ',null,{primary:true,icon:'save'});
     save.type='submit';cancel.disabled=save.disabled=!canEdit;actions.append(cancel,save);form.append(actions);
     form.append(button('โหลดกำหนดการล่าสุด',()=>discard('โหลดกำหนดการล่าสุด?',()=>{dirty=false;scheduleAttempt=null;loadSchedule();})));preview();
+    syncIntakeDisplay=nextIntake=>{
+      data.intake=nextIntake;
+      for(const key of ['opens_at','closes_at']){
+        if(!fields[key] || editable(key))continue;
+        const parts=bangkokInput(nextIntake?.[key]).split('T');
+        fields[key].date.value=parts[0] || '';fields[key].time.value=parts[1] || '';
+      }
+      preview();
+    };
     function invalid(key,message,input=fields[key].date){const f=fields[key];f.error.textContent=message;f.error.hidden=false;input.setAttribute('aria-invalid','true');feedback(status,message,true);input.focus();}
     form.addEventListener('submit',async e=>{
       e.preventDefault();if(busy||!canEdit)return;
@@ -278,8 +295,8 @@ export function renderCoordinatorWorkspace({client,applicationClient,page='revie
     });
     nameInput.focus();
   }
-  async function loadSchedule(){const token=++queryToken;content.replaceChildren(status,el('p','coord-loading','กำลังโหลดกำหนดการ…'));
-    if(intakePanel?.cycleId!==cycleId){intakePanel=renderIntakeControls({request,cycleId,signal,onBusy:value=>{busy=value;}});intakeHost.replaceChildren(intakePanel.element);}
+  async function loadSchedule(){const token=++queryToken;syncIntakeDisplay=null;content.replaceChildren(status,el('p','coord-loading','กำลังโหลดกำหนดการ…'));
+    if(intakePanel?.cycleId!==cycleId){intakePanel=renderIntakeControls({request,cycleId,signal,onBusy:value=>{busy=value;},onSaved:saved=>{if(currentSchedule && saved?.control){currentSchedule={...currentSchedule,intake:saved.control};syncIntakeDisplay?.(saved.control);}}});intakeHost.replaceChildren(intakePanel.element);}
     try{const data=await request('/schedules/'+cycleId);if(stopped()||token!==queryToken)return;currentSchedule=data;schedulePage(data);}catch(error){failure(error);if(!stopped()&&token===queryToken)content.append(button('ลองโหลดกำหนดการอีกครั้ง',loadSchedule));}}
   function load(){if(page==='schedule')loadSchedule();else if(page==='tracking')trackingPage();else reviewPage();}
   async function start(){feedback(status,'กำลังโหลดรอบที่ได้รับมอบหมาย…');content.append(status);

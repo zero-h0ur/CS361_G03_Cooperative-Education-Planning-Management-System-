@@ -134,7 +134,7 @@
 .coord-intake-current {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;background:#f3f5f7;border-left:4px solid var(--shell-primary);}
 .coord-intake-current strong {font-size:1.15rem;}.coord-intake-form {display:grid;gap:16px;}
 .coord-intake-form .coord-button {justify-self:start;}.coord-intake-history {padding-top:12px;border-top:1px solid var(--shell-line);}
-.coord-intake-history summary {cursor:pointer;min-height:44px;}.coord-intake-history li {padding-block:6px;}
+.coord-intake-history summary {cursor:pointer;min-height:44px;}.coord-intake-history-list {list-style:none;padding-left:0;margin:8px 0 0;}.coord-intake-history li {padding-block:6px;}
 .coord-intake-confirm-round {display:block;padding:16px;border-left:4px solid var(--shell-primary);background:#fff0f3;font-size:1.2rem;overflow-wrap:anywhere;}
 .coord-intake-form [hidden] {display:none;}
 .coord-dialog--confirmation {max-width:680px;}
