@@ -23,8 +23,10 @@ test('read-only editor retains saved draft values and does not claim the admissi
   app.access=applicationAccess('browse');app.availability={can_edit:false};
   app.documents=[{id:ID,kind:'resume',filename:'synthetic.pdf',byte_size:100}];
   const root=renderApplicationEditor({client,application:app,signal:controller.signal});document.body.append(root);
-  expect(root.querySelector('#application-contact_address').value).toBe(app.payload.contact_address);
-  expect(root.querySelector('#application-contact_address').readOnly).toBe(true);
+  expect(root.querySelector('#application-contact_address-houseNo').value).toBe('99/1');
+  expect(root.querySelector('#application-contact_address-houseNo').readOnly).toBe(true);
+  expect(root.querySelector('#application-contact_address-province').value).toBe('ปทุมธานี');
+  expect(root.querySelector('#application-contact_address-province').readOnly).toBe(true);
   expect(root.textContent).toContain('โหมดอ่านอย่างเดียว');expect(root.textContent).toContain(READ_ONLY_MESSAGE);
   expect(root.textContent).not.toContain('รอบปิด / หมดเวลา');expect(root.textContent).not.toContain('รอบไม่เปิดให้แก้ไขแล้ว');
   expect(root.querySelector('input[type=file]')).toBeNull();

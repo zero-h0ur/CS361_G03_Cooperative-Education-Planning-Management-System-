@@ -26,6 +26,7 @@
 | ทดสอบ intake อย่างไร/ข้อจำกัด | [Student intake verification](operations/student-intake-verification.md) | ผลทดสอบและวิธีตรวจ |
 | ตรวจปัญหา กู้คืน และติดตามต้นทุน V4 | [V4 availability and recovery](operations/v4-availability-recovery-readiness.md) | คู่มือและหลักฐาน #146 |
 | ตรวจรับ Phase 1 และส่งต่อ V4 | [V4 release handover](operations/v4-release-handover.md), [ผล TC1/TC2](evidence/v4-phase1-acceptance.md) | คู่มือและหลักฐาน #147 |
+| ตรวจหลักฐานประกอบ Final V7 | [V7 Evidence Index](evidence/v7-evidence-index.md) | ลิงก์โค้ด คู่มือ และผลตรวจ |
 | ตรวจรับระบบรวม V7 และคู่มือผู้ตรวจ | [V7 system acceptance & evaluator guide](evidence/v7-system-acceptance-and-evaluator-guide.md) | หลักฐานและวิธีทดลอง #197 |
 | พัฒนาในเครื่อง/ข้อมูลจำลอง | [Team Dev/Test](operations/team-dev-test.md), [UI Preview](frontend/local-ui-preview.md) | คู่มือ local; อ่านข้อจำกัด suite ใหม่ด้วย |
 | Branch/PR/review | [CONTRIBUTING](../CONTRIBUTING.md) | กระบวนการทีม |
@@ -51,6 +52,7 @@
 - [Committee integration verification](operations/committee-integration-verification.md): ผลผสาน PR #172 กับ academic review ของ PR #171 ในเครื่อง พร้อมข้อจำกัด regression และ release
 - [Confirmed department criteria](api/v4-confirmed-academic-criteria.md): เกณฑ์ที่เจ้าของยืนยัน 2026-11-08 — 3 หน่วยกิต, เกรดสูงสุดขั้นต่ำ C และ CS213/CS216 ตามภาค; เผยแพร่ version 1 สำหรับ 61/66 ในรอบ 2569/1 เมื่อ Nov 10; สถานะล่าสุดดู current deployment
 - [Partner directory operations](operations/partner-directory.md): ข้อมูลบริษัทและ privacy boundary
+- [V6-01 Directory performance](operations/issue-195-directory-performance.md) ผล Before–After ของ public directory บนเครื่องและวิธีวัดซ้ำ
 - [PR #175 release evidence](operations/coordinator-review-results-release.md): RDS 023/024, policy publication, API15/Amplify38 และข้อจำกัดการตรวจรับจริง
 - [Load-test DB preparation](operations/loadtest-rds-preparation.md) และ [local verification](operations/loadtest-preparation-verification.md): งานฐานจำลองของรณกฤต, input/handoff, monitoring และ CI; แยกผล local ออกจาก B1/B2a/B2b ตามวันที่ ไม่ใช่การอนุมัติ cloud/load test รอบใหม่
 - [Local release candidate](operations/v4-local-release-candidate.md): การแพ็กและ release gate ไม่ใช่คำสั่ง Deploy อัตโนมัติ
@@ -84,5 +86,6 @@
 
 - [Coordinator review-window verification](operations/review-window-verification.md): local independent date setup, migration trial and testing limits (2026-11-10).
 - [Coordinator Committee-results contract](api/v4-coordinator-results.md) และ [local verification](operations/coordinator-results-verification.md): Dashboard อ่านผลที่ยืนยันแล้ว แยกจากการตัดสิน/ประกาศผล (2026-11-10).
+- [V4 real-user testing evidence](evidence/v4-real-user-testing.md): PII-stripped V4 TC1/TC2 (Coordinator/Committee) and V2 peer testing findings linked to PR fixes and limits (2026-12-02).
 - [V4 availability & recovery readiness (#146)](operations/v4-availability-recovery-readiness.md): จุดล้มเหลว, ช่องทางตรวจปัญหา, rollback/snapshot และข้อจำกัดที่ทีมยอมรับ (2026-12-02).
 - [V4 release verification & handover (#147)](operations/v4-release-handover.md): ความสอดคล้องโค้ด/Deploy, ผลตรวจ local, คู่มือ Test Access และรายการงานค้าง (2026-12-02).

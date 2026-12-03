@@ -128,7 +128,7 @@ describe('Coordinator named document downloads',()=>{
     if(revokeDescriptor)Object.defineProperty(URL,'revokeObjectURL',revokeDescriptor);else delete URL.revokeObjectURL;});
   const withDoc=(kind,filename,content_type)=>request=>async(path,options)=>{const data=await request(path,options);
     if(data.documents)data.documents=data.documents.map(doc=>doc.kind===kind?{...doc,filename,content_type}:doc);return data;};
-  test.each([['resume','Resume / CV','Resume final.pdf','application/pdf'],['transcript','Transcript','ผลการเรียน 2569.pdf','application/pdf'],
+  test.each([['resume','CV','Resume final.pdf','application/pdf'],['transcript','Transcript','ผลการเรียน 2569.pdf','application/pdf'],
     ['photo','รูปถ่ายนักศึกษา','รูปนักศึกษา.jpg','image/jpeg'],['photo','รูปถ่ายนักศึกษา','student photo.PNG','image/png'],
     ['conduct','ใบรับรองความประพฤติ','ใบรับรอง "ฉบับจริง".pdf','application/pdf']])('downloads %s with its original name/extension and restores a safe preview MIME',async(kind,label,name,type)=>{
     const download=jest.fn(async()=>new Blob(['synthetic bytes'],{type:'application/octet-stream'}));
@@ -144,14 +144,14 @@ describe('Coordinator named document downloads',()=>{
     const download=jest.fn(async()=>new Blob(['synthetic']));
     const denied=await setup({applicationClient:{download},wrap:request=>async(path,options)=>{const data=await request(path,options);if(data.documents)data.access={can_download:false};return data;}});
     find(denied.root,'เอกสารแนบ').click();expect(denied.root.querySelectorAll('[data-panel=documents] button:disabled')).toHaveLength(8);expect(download).not.toHaveBeenCalled();
-    const {root}=await setup({applicationClient:{download},wrap:withDoc('resume','original.pdf','text/html')});find(root,'เอกสารแนบ').click();find(root,'เปิดดู Resume / CV').click();await flush();
+    const {root}=await setup({applicationClient:{download},wrap:withDoc('resume','original.pdf','text/html')});find(root,'เอกสารแนบ').click();find(root,'เปิดดู CV').click();await flush();
     expect(clicks.at(-1).name).toBe('original.pdf');expect(URL.createObjectURL.mock.calls[0][0].type).toBe('application/octet-stream');expect(root.querySelector('.coord-feedback a[target]')).toBeNull();
   });
   test('failed or aborted document requests never start a download',async()=>{
     let resolve;const download=jest.fn().mockRejectedValueOnce(new Error('DOWNLOAD_FAILED')).mockImplementationOnce(()=>new Promise(r=>{resolve=r;}));
-    const {root}=await setup({applicationClient:{download}});find(root,'เอกสารแนบ').click();find(root,'ดาวน์โหลด Resume / CV').click();await flush();
+    const {root}=await setup({applicationClient:{download}});find(root,'เอกสารแนบ').click();find(root,'ดาวน์โหลด CV').click();await flush();
     expect(root.textContent).toContain('DOWNLOAD_FAILED');expect(clicks).toHaveLength(0);
-    find(root,'ดาวน์โหลด Resume / CV').click();controller.abort();resolve(new Blob(['synthetic']));await flush();
+    find(root,'ดาวน์โหลด CV').click();controller.abort();resolve(new Blob(['synthetic']));await flush();
     expect(clicks).toHaveLength(0);expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 });

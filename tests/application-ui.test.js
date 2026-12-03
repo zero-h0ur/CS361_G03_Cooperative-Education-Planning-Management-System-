@@ -165,7 +165,7 @@ test('published result on the retained application is reloaded after the student
   expect(root.textContent).toContain('ยืนยันสิทธิ์แล้ว');
 });
 
-test('Step 2 renders 2-year reporting term dropdown (preserving legacy text) and compact × remove button ahead of repeat attempt labels',async()=>{
+test('Step 2 renders 2-year reporting term dropdown (preserving legacy text) and auto-shows repeat rows only below C without remove/add buttons',async()=>{
   const client=createApplicationPreview({scenario:'application-ready'}),application=await client.get(ID);
   application.payload.gpax_reporting_term='ภาคฤดูร้อน 3/2567 เดิม';
   const root=renderApplicationEditor({client,application,signal:controller.signal,autoSaveDelayMs:15});
@@ -180,17 +180,28 @@ test('Step 2 renders 2-year reporting term dropdown (preserving legacy text) and
   await flush(50);
   expect((await client.get(ID)).payload.gpax_reporting_term).toBe('2/2569');
 
-  button(root,'เพิ่มครั้งที่เรียน CS100').click();
-  const removeBtn=root.querySelector('.application-grade-remove');
-  expect(removeBtn).not.toBeNull();
-  expect(removeBtn.textContent).toBe('×');
-  expect(removeBtn.getAttribute('aria-label')).toBe('ลบรายการ CS100 ครั้งที่ 2');
-  expect(removeBtn.parentElement.className).toBe('application-grade-row__label');
-  expect(removeBtn.nextElementSibling.tagName).toBe('LABEL');
-  expect(root.querySelectorAll('.application-grade-remove-spacer')).toHaveLength(1);
-  removeBtn.click();
+  // When CS100 is >= C (3.00), attempt 2 and repeat/remove controls do not appear
   expect(root.querySelector('#grade-CS100-2')).toBeNull();
   expect(root.querySelector('.application-grade-remove')).toBeNull();
+  expect([...root.querySelectorAll('button')].some(b=>b.textContent.startsWith('เพิ่มครั้งที่เรียน'))).toBe(false);
+
+  // Lowering CS100 attempt 1 below C immediately shows attempt 2 without any add button
+  const cs100First=root.querySelector('#grade-CS100-1');
+  cs100First.value='1.5';cs100First.dispatchEvent(new Event('change'));
+  const cs100Second=root.querySelector('#grade-CS100-2');
+  expect(cs100Second).not.toBeNull();
+  expect(root.querySelector('.application-grade-remove')).toBeNull();
+  expect([...root.querySelectorAll('button')].some(b=>b.textContent.startsWith('เพิ่มครั้งที่เรียน'))).toBe(false);
+
+  // Selecting below C on attempt 2 automatically shows attempt 3
+  cs100Second.value='1';cs100Second.dispatchEvent(new Event('change'));
+  expect(root.querySelector('#grade-CS100-3')).not.toBeNull();
+
+  // Changing attempt 1 back to >= C automatically removes attempt 2 and 3
+  const cs100Reloaded=root.querySelector('#grade-CS100-1');
+  cs100Reloaded.value='3';cs100Reloaded.dispatchEvent(new Event('change'));
+  expect(root.querySelector('#grade-CS100-2')).toBeNull();
+  expect(root.querySelector('#grade-CS100-3')).toBeNull();
 });
 
 test('Step 2 whitespace click does not trigger scrollBy and entering Step 6 scrolls to heading without jumping to bottom',async()=>{
@@ -215,13 +226,14 @@ test('Step 2 whitespace click does not trigger scrollBy and entering Step 6 scro
   }
 });
 
-test('Step 4 removes conduct document, enforces student-number filename format, and auto-uploads valid files',async()=>{
+test('Step 4 removes conduct document, uses CV label, enforces CV-/Transcript- filename format, and auto-uploads valid files',async()=>{
   const {root,client}=await editor('application-ready');
   const studentNumber=(await client.get(ID)).official.student_number;
   root.querySelector('[aria-controls="application-documents"]').click();await flush();
   expect(root.querySelector('#file-conduct')).toBeNull();
   expect(root.querySelectorAll('#application-documents .application-file')).toHaveLength(3);
-  expect(button(root,'อัปโหลด Resume')).toBeUndefined();
+  expect(root.querySelector('#application-documents-resume h3').textContent).toBe('CV *');
+  expect(button(root,'อัปโหลด CV')).toBeUndefined();
   expect(button(root,'อัปโหลด Transcript')).toBeUndefined();
   expect(button(root,'อัปโหลด รูปนักศึกษา')).toBeUndefined();
 
@@ -234,13 +246,26 @@ test('Step 4 removes conduct document, enforces student-number filename format, 
   expect(root.textContent).toContain(`CV-${studentNumber}.pdf`);
   expect((await client.get(ID)).documents).toEqual(oldDocs);
 
-  // Valid case-insensitive filename auto-uploads immediately
+  // Bare <studentNumber>.pdf is rejected for transcript; Transcript-<studentNumber>.pdf is accepted
+  const transcriptInput=root.querySelector('#file-transcript');
+  Object.defineProperty(transcriptInput,'files',{configurable:true,value:[new File(['%PDF bare'],`${studentNumber}.pdf`,{type:'application/pdf'})]});
+  transcriptInput.dispatchEvent(new Event('change'));
+  await flush();
+  expect(root.textContent).toContain(`Transcript-${studentNumber}.pdf`);
+
+  const validTranscriptInput=root.querySelector('#file-transcript');
+  Object.defineProperty(validTranscriptInput,'files',{configurable:true,value:[new File(['%PDF transcript'],`Transcript-${studentNumber}.pdf`,{type:'application/pdf'})]});
+  validTranscriptInput.dispatchEvent(new Event('change'));
+  await flush(50);
+  expect((await client.get(ID)).documents.find(d=>d.kind==='transcript').filename).toBe(`Transcript-${studentNumber}.pdf`);
+
+  // Valid case-insensitive CV filename auto-uploads immediately
   const freshInput=root.querySelector('#file-resume');
   Object.defineProperty(freshInput,'files',{configurable:true,value:[new File(['%PDF valid'],`cv-${studentNumber}.pdf`,{type:'application/pdf'})]});
   freshInput.dispatchEvent(new Event('change'));
   await flush(50);
   expect((await client.get(ID)).documents.find(d=>d.kind==='resume').filename).toBe(`cv-${studentNumber}.pdf`);
-  expect(root.textContent).toContain('อัปโหลดResume');
+  expect(root.textContent).toContain('อัปโหลดCV');
 });
 
 test('Step 5 splits guardian Thai name and uses relationship dropdown with conditional Thai input for Other',async()=>{
@@ -276,12 +301,12 @@ test('Step 5 splits guardian Thai name and uses relationship dropdown with condi
 
 test('Step 6 runs readiness automatically, requires red consent checkbox before bottom-right submit, and locks after confirmation',async()=>{
   const {root,client}=await editor('application-ready');
-  const address=root.querySelector('#application-contact_address');
-  address.value='แก้ที่อยู่สมมติ';address.dispatchEvent(new Event('input',{bubbles:true}));
+  const houseNo=root.querySelector('#application-contact_address-houseNo');
+  houseNo.value='77/9';houseNo.dispatchEvent(new Event('input',{bubbles:true}));
   // Navigate to Step 6 -> flushes auto-save and automatically runs readiness
   root.querySelector('[aria-controls="application-review"]').click();
   await flush(60);
-  expect((await client.get(ID)).payload.contact_address).toBe('แก้ที่อยู่สมมติ');
+  expect((await client.get(ID)).payload.contact_address).toContain('77/9 ');
   const submitBtn=root.querySelector('.application-footer-navigation [data-submit]');
   expect(submitBtn).not.toBeNull();
   expect(submitBtn.textContent).toBe('ส่งใบสมัคร');
@@ -301,7 +326,8 @@ test('Step 6 runs readiness automatically, requires red consent checkbox before 
   button(root,'ยืนยันส่งและล็อกข้อมูล').click();
   await flush(60);
   expect((await client.get(ID)).status).toBe('SUBMITTED');
-  expect(root.querySelector('#application-contact_address').readOnly).toBe(true);
+  expect(root.querySelector('#application-contact_address-houseNo').readOnly).toBe(true);
+  expect(root.querySelector('#application-contact_address-province').readOnly).toBe(true);
   expect(root.querySelector('input[type=file]')).toBeNull();
   expect(root.textContent).toContain('ยังไม่ใช่การได้รับคัดเลือก');
 });
@@ -312,11 +338,11 @@ test('auto-save stashes unsaved draft on 401 SESSION_EXPIRED and offers recovery
   client.save=jest.fn(async()=>{throw Object.assign(new Error('expired'),{code:'SESSION_EXPIRED'});});
   const root=renderApplicationEditor({client,application,signal:controller.signal,onSessionExpired,autoSaveDelayMs:10});
   document.body.append(root);
-  const addr=root.querySelector('#application-contact_address');
-  addr.value='ที่อยู่ก่อนหมดอายุ';addr.dispatchEvent(new Event('input'));
+  const houseNo=root.querySelector('#application-contact_address-houseNo');
+  houseNo.value='111/22';houseNo.dispatchEvent(new Event('input'));
   await flush(40);
   expect(onSessionExpired).toHaveBeenCalledTimes(1);
-  expect(window.sessionStorage.getItem('co-ed:draft-recovery:'+ID)).toContain('ที่อยู่ก่อนหมดอายุ');
+  expect(window.sessionStorage.getItem('co-ed:draft-recovery:'+ID)).toContain('111/22');
 
   // Mount fresh editor with working save -> recovery banner appears and clears storage once saved
   const freshClient=createApplicationPreview({scenario:'application-ready'});
@@ -326,8 +352,8 @@ test('auto-save stashes unsaved draft on 401 SESSION_EXPIRED and offers recovery
   expect(root2.textContent).toContain('ก่อน Session หมดอายุ');
   button(root2,'นำข้อมูลกลับมาใช้').click();
   await flush(50);
-  expect(root2.querySelector('#application-contact_address').value).toBe('ที่อยู่ก่อนหมดอายุ');
-  expect((await freshClient.get(ID)).payload.contact_address).toBe('ที่อยู่ก่อนหมดอายุ');
+  expect(root2.querySelector('#application-contact_address-houseNo').value).toBe('111/22');
+  expect((await freshClient.get(ID)).payload.contact_address).toContain('111/22 ');
   expect(window.sessionStorage.getItem('co-ed:draft-recovery:'+ID)).toBeNull();
 });
 
@@ -351,7 +377,7 @@ test('old Draft acknowledgement booleans cannot preselect the stronger statement
   expect((await client.get(ID)).payload.academic_criteria_acknowledgement).toBe(require('../src/shared/faculty-criteria').ID);
 });
 
-test('a retained multi-attempt Draft is preserved until an explicit highest-grade edit',async()=>{
+test('a retained multi-attempt Draft preserves both attempts in confirmed mode, uses highest grade and hides repeat add when at least C',async()=>{
   const client=createApplicationPreview({scenario:'application-confirmed-special'});
   let application=await client.get(ID);
   const records=application.payload.course_attempts.map(r=>r.code==='CS100'?{...r,points:'0'}:r).concat({code:'CS100',attempt:2,points:'3.5'});
@@ -360,24 +386,23 @@ test('a retained multi-attempt Draft is preserved until an explicit highest-grad
   const root=renderApplicationEditor({client,application,signal:controller.signal,autoSaveDelayMs:10});
   document.body.append(root);
   root.querySelector('[aria-controls="application-academic"]').click();await flush();
-  expect(root.textContent).toContain('ฉบับร่างเดิมมีหลายครั้ง');
-  expect((await client.get(ID)).payload.course_attempts.filter(r=>r.code==='CS100')).toHaveLength(2);
-  button(root,'ใช้เกรดสูงสุด CS100: B+').click();
-  await flush(50);
-  const saved=await client.get(ID);
-  expect(saved.payload.course_attempts.filter(r=>r.code==='CS100')).toEqual([{code:'CS100',attempt:2,points:'3.5'}]);
-  expect(saved.payload.acknowledgements.required_courses).toBe(false);
+  expect(root.querySelector('#grade-CS100-1').value).toBe('0');
+  expect(root.querySelector('#grade-CS100-2').value).toBe('3.5');
+  expect(root.querySelector('#application-declared_group_gpa').value).toBe('3.07');
+  expect(button(root,'ถัดไป').disabled).toBe(false);
+  expect(button(root,'เพิ่มครั้งที่เรียนซ้ำ (คพ.100)')).toBeUndefined();
 });
 
 test.each(['application-failed','application-conflict'])('failed auto-save keeps typed personal fields, warns before navigation and shows retry: %s',async scenario=>{
   const {root,guard}=await editor(scenario);
-  const input=root.querySelector('#application-contact_address');
-  input.value='ยังไม่ได้บันทึก 141';input.dispatchEvent(new Event('input',{bubbles:true}));
+  const input=root.querySelector('#application-contact_address-houseNo');
+  input.value='141/9';input.dispatchEvent(new Event('input',{bubbles:true}));
   expect(guard()).toBe(false);expect(window.confirm).toHaveBeenCalled();
   await flush(50);
-  expect(root.querySelector('#application-contact_address').value).toBe('ยังไม่ได้บันทึก 141');
+  expect(root.querySelector('#application-contact_address-houseNo').value).toBe('141/9');
   expect(root.textContent).toContain('บันทึกอัตโนมัติไม่สำเร็จ');
   expect(root.querySelector('[data-save-retry]').hidden).toBe(false);
+  expect(root.querySelector('[data-save-state]').dataset.saveTone).toBe('error');
 });
 
 test('production editor refuses a SUBMITTED result without matching committed delivery proof and retains fields',async()=>{
@@ -386,15 +411,14 @@ test('production editor refuses a SUBMITTED result without matching committed de
   client.submit=jest.fn(async()=>({...application,status:'SUBMITTED',version:2}));
   const root=renderApplicationEditor({client,application,signal:controller.signal,autoSaveDelayMs:10});
   document.body.append(root);
-  const original=application.payload.contact_address;
   root.querySelector('[aria-controls="application-review"]').click();await flush(60);
   root.querySelector('#application-submit-consent').click();
   root.querySelector('.application-footer-navigation [data-submit]').click();
   button(root,'ยืนยันส่งและล็อกข้อมูล').click();await flush(60);
   expect(root.querySelector('[role=alert]').textContent).toContain('ยังยืนยันผลส่งเข้าคิวไม่ได้');
   expect(root.textContent).not.toContain('ส่งใบสมัครสำเร็จ');
-  expect(root.querySelector('#application-contact_address').value).toBe(original);
-  expect(root.querySelector('#application-contact_address').readOnly).toBe(false);
+  expect(root.querySelector('#application-contact_address-houseNo').value).toBe('99/1');
+  expect(root.querySelector('#application-contact_address-houseNo').readOnly).toBe(false);
 });
 
 test('submitted editor displays only a matching server-backed queue receipt with a clear non-selection meaning',async()=>{
@@ -466,10 +490,10 @@ test('shell hash navigation cannot silently discard dirty input; session expiry 
     loadSession:async()=>({role:'STUDENT'}),startLogin:async()=>{},restartLogin:async()=>{},logout:async()=>{}});
   try{
     await app.start();await flush();await flush();
-    const input=root.querySelector('#application-contact_address');input.value='ไม่ทิ้งเงียบ ๆ';input.dispatchEvent(new Event('input'));
+    const input=root.querySelector('#application-contact_address-houseNo');input.value='77/8';input.dispatchEvent(new Event('input'));
     location.hash='#/student/profile';eventTarget.dispatchEvent(new Event('hashchange'));
-    expect(location.hash).toBe('#/student/application/'+ID);expect(root.querySelector('#application-contact_address').value).toBe('ไม่ทิ้งเงียบ ๆ');
-    app.expireSession();expect(root.querySelector('#application-contact_address')).toBeNull();expect(root.textContent).not.toContain('ไม่ทิ้งเงียบ ๆ');
+    expect(location.hash).toBe('#/student/application/'+ID);expect(root.querySelector('#application-contact_address-houseNo').value).toBe('77/8');
+    app.expireSession();expect(root.querySelector('#application-contact_address-houseNo')).toBeNull();expect(root.textContent).not.toContain('77/8');
   }finally{app.destroy();}
 });
 
@@ -561,14 +585,17 @@ test('readiness errors focus the summary then reveal and focus a field in anothe
 });
 
 test('guardian address copy is explicit and does not overwrite an existing address without confirmation',async()=>{
-  const {root}=await editor('application-ready');
+  const {root,client}=await editor('application-ready');
   root.querySelector('[aria-controls="application-guardian"]').click();await flush();
-  const original=root.querySelector('#application-guardian_address').value;
+  const original=root.querySelector('#application-guardian_address-houseNo').value;
   button(root,'ใช้ที่อยู่เดียวกับนักศึกษา').click();
-  expect(root.querySelector('#application-guardian_address').value).toBe(original);
+  expect(root.querySelector('#application-guardian_address-houseNo').value).toBe(original);
   window.confirm.mockReturnValue(true);
   button(root,'ใช้ที่อยู่เดียวกับนักศึกษา').click();
-  expect(root.querySelector('#application-guardian_address').value).toBe(root.querySelector('#application-contact_address').value);
+  expect(root.querySelector('#application-guardian_address-houseNo').value).toBe(root.querySelector('#application-contact_address-houseNo').value);
+  await flush(50);
+  const saved=await client.get(ID);
+  expect(saved.payload.guardian_address).toBe(saved.payload.contact_address);
 });
 
 test('name reuse splits official Thai name into first/last fields and auto-saves',async()=>{
@@ -654,4 +681,115 @@ test('local transfer target cannot send a token to a foreign origin or unrelated
   const file={name:'x.pdf',size:1,type:'application/pdf',arrayBuffer:async()=>new TextEncoder().encode('1').buffer};
   await expect(client.upload(ID,'resume',file,{version:1,operationId:ID,completeOperationId:ID})).rejects.toMatchObject({code:'UNSAFE_TARGET'});
   expect(fetchImpl).toHaveBeenCalledTimes(1);
+});
+
+test('Step 1 uses a select dropdown for name_prefix with standard titles and preserves legacy values',async()=>{
+  const client=createApplicationPreview({scenario:'application-ready'}),application=await client.get(ID);
+  application.payload.name_prefix='ว่าที่ร้อยตรี';
+  const root=renderApplicationEditor({client,application,signal:controller.signal,autoSaveDelayMs:15});
+  document.body.append(root);
+  const prefix=root.querySelector('#application-name_prefix');
+  expect(prefix.tagName).toBe('SELECT');
+  expect(Array.from(prefix.options).map(o=>o.value)).toEqual(['','นาย','นาง','นางสาว','ว่าที่ร้อยตรี']);
+  prefix.value='นาง';prefix.dispatchEvent(new Event('change'));
+  await flush(50);
+  expect((await client.get(ID)).payload.name_prefix).toBe('นาง');
+});
+
+test('confirmed mode auto-shows attempt 2 when below C, unlocks Next once attempt 2 is at least C, and prunes later attempts on C+',async()=>{
+  const {root}=await editor('application-confirmed-regular');
+  root.querySelector('[aria-controls="application-academic"]').click();await flush();
+  expect(root.querySelector('#grade-CS100-2')).toBeNull();
+  expect([...root.querySelectorAll('button')].some(b=>b.textContent.startsWith('เพิ่มครั้งที่เรียน'))).toBe(false);
+
+  const first=root.querySelector('#grade-CS100-1');
+  first.value='1.5';first.dispatchEvent(new Event('change'));
+  const second=root.querySelector('#grade-CS100-2');
+  expect(second).not.toBeNull();
+  expect(root.querySelector('.application-grade-remove')).toBeNull();
+  expect(button(root,'ถัดไป').disabled).toBe(true);
+
+  second.value='3';second.dispatchEvent(new Event('change'));
+  expect(root.querySelector('#grade-CS100-3')).toBeNull();
+  expect(button(root,'ถัดไป').disabled).toBe(false);
+  expect(root.querySelector('#application-declared_group_gpa').value).toBe('3.00');
+
+  // Changing attempt 1 to >= C automatically removes attempt 2
+  const firstAgain=root.querySelector('#grade-CS100-1');
+  firstAgain.value='3.5';firstAgain.dispatchEvent(new Event('change'));
+  expect(root.querySelector('#grade-CS100-2')).toBeNull();
+  expect(button(root,'ถัดไป').disabled).toBe(false);
+});
+
+test('Step 1 searchable Thai address separates moo/soi/road, updates Bangkok labels, auto-fills zip and requires 5 digits',async()=>{
+  const client=createApplicationPreview({scenario:'application-ready'}),application=await client.get(ID);
+  application.payload.contact_address='ที่อยู่ข้อความเดิมที่ไม่แยกช่อง';
+  const root=renderApplicationEditor({client,application,signal:controller.signal,autoSaveDelayMs:15});
+  document.body.append(root);
+
+  expect(root.textContent).toContain('ที่อยู่เดิมที่บันทึกไว้: ที่อยู่ข้อความเดิมที่ไม่แยกช่อง');
+  expect(button(root,'ถัดไป').disabled).toBe(true);
+
+  const house=root.querySelector('#application-contact_address-houseNo');
+  house.value='12/3';house.dispatchEvent(new Event('input'));
+  const moo=root.querySelector('#application-contact_address-moo');
+  const soi=root.querySelector('#application-contact_address-soi');
+  const road=root.querySelector('#application-contact_address-road');
+  expect(moo).not.toBeNull();expect(soi).not.toBeNull();expect(road).not.toBeNull();
+
+  const provInput=root.querySelector('#application-contact_address-province');
+  provInput.dispatchEvent(new Event('focus'));
+  provInput.value='กรุงเทพ';provInput.dispatchEvent(new Event('input'));
+  const bkkOpt=root.querySelector('#application-contact_address-province-listbox [data-value="กรุงเทพมหานคร"]');
+  expect(bkkOpt).not.toBeNull();
+  bkkOpt.click();
+
+  expect(root.querySelector('label[for="application-contact_address-district"]').textContent).toBe('เขต *');
+  expect(root.querySelector('label[for="application-contact_address-subdistrict"]').textContent).toBe('แขวง *');
+
+  const distInput=root.querySelector('#application-contact_address-district');
+  distInput.dispatchEvent(new Event('focus'));
+  distInput.value='พระนคร';distInput.dispatchEvent(new Event('input'));
+  root.querySelector('#application-contact_address-district-listbox [data-value="พระนคร"]').click();
+
+  const subInput=root.querySelector('#application-contact_address-subdistrict');
+  subInput.dispatchEvent(new Event('focus'));
+  subInput.value='พระบรม';subInput.dispatchEvent(new Event('input'));
+  root.querySelector('#application-contact_address-subdistrict-listbox [data-value="พระบรมมหาราชวัง"]').click();
+
+  const zip=root.querySelector('#application-contact_address-postalCode');
+  expect(zip.value).toBe('10200');
+  // Optional moo/soi/road empty still unlocks Next
+  expect(button(root,'ถัดไป').disabled).toBe(false);
+
+  // Fill moo/soi/road (with & without prefixes) and check auto-prefixing without duplicates
+  moo.value='4';moo.dispatchEvent(new Event('input'));
+  soi.value='ซอยราชดำเนิน 2';soi.dispatchEvent(new Event('input'));
+  road.value='หน้าพระลาน';road.dispatchEvent(new Event('input'));
+
+  // Non-numeric postal code blocks Next and shows numeric validation error
+  zip.value='1020A';zip.dispatchEvent(new Event('input'));
+  expect(button(root,'ถัดไป').disabled).toBe(true);
+  expect(root.querySelector('#application-contact_address-postalCode-error').textContent).toContain('ตัวเลข 5 หลัก');
+
+  zip.value='10200';zip.dispatchEvent(new Event('input'));
+  expect(button(root,'ถัดไป').disabled).toBe(false);
+  await flush(50);
+  expect((await client.get(ID)).payload.contact_address).toBe('12/3 หมู่ 4 ซอยราชดำเนิน 2 ถนนหน้าพระลาน แขวงพระบรมมหาราชวัง เขตพระนคร กรุงเทพมหานคร 10200');
+});
+
+test('save status tone toggles saved -> saving -> saved for header and footer dots',async()=>{
+  const {root}=await editor('application-ready');
+  for(const el of root.querySelectorAll('[data-save-state]')) {
+    expect(el.dataset.saveTone).toBe('saved');
+  }
+  const phone=root.querySelector('#application-contact_phone');
+  phone.value='0891234567';phone.dispatchEvent(new Event('input'));
+  for(const el of root.querySelectorAll('[data-save-state]')) {
+    expect(el.dataset.saveTone).toBe('saving');
+  }
+  await flush(50);
+  for(const el of root.querySelectorAll('[data-save-state]')) {
+    expect(el.dataset.saveTone).toBe('saved');
+  }
 });

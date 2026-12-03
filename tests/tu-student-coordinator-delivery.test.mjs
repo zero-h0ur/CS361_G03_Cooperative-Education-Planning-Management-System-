@@ -172,7 +172,7 @@ test('TU Student to Cognito Coordinator: real HTTP, isolated PostgreSQL and leas
       }finally{if(previous===undefined)delete process.env.COED_API_MAINTENANCE;else process.env.COED_API_MAINTENANCE=previous;}
     });
     const payload={academic_criteria_acknowledgement:faculty.ID,curriculum:'66',gpax:'3.12',declared_group_gpa:'2.8',gpax_reporting_term:'2/2568',name_prefix:'นาย',thai_full_name:'นักศึกษา สมมติ',english_full_name:'Synthetic Student',institutional_email:'test@example.invalid',contact_email:'contact@example.invalid',contact_address:'Synthetic address',contact_phone:'0000000000',major_group:'CIS',guardian_name:'ผู้ปกครอง สมมติ',guardian_relationship:'มารดา',guardian_phone:'0000000000',guardian_address:'Synthetic address',interested_position_codes:['FRONTEND'],skills_detail:'Free text\nTesting',selected_courses:{alternative:'CS213'},course_attempts:form.GROUPS['66'].map(g=>({code:g[0],attempt:1,points:'3'})),additional_studies:{CS180:'ENROLLED',CS262:'STUDIED'},acknowledgements:Object.fromEntries(form.ACKNOWLEDGEMENTS.map(k=>[k,true]))};
-    const docFilename=kind=>kind==='photo'?`${number}.png`:kind==='resume'?`CV-${number}.pdf`:`${number}.pdf`;
+    const docFilename=kind=>kind==='photo'?`${number}.png`:kind==='resume'?`CV-${number}.pdf`:`Transcript-${number}.pdf`;
     app=await request(`${proxy}/${app.id}`,{method:'PATCH',token,body:{...cmd(app.version),expected_policy_id:policy,payload}});
     const pdf=Buffer.from('%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF\n'),png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
     await t.test('all three required actual uploads complete through the TU bridge',async()=>{

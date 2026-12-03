@@ -4,7 +4,7 @@ const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]
 export class ApplicationError extends Error {
   constructor(code,message,details=[]) {super(message);this.code=code;this.details=details;}
 }
-export const FILE_KINDS=Object.freeze({photo:'รูปนักศึกษา',transcript:'Transcript',resume:'Resume'});
+export const FILE_KINDS=Object.freeze({photo:'รูปนักศึกษา',transcript:'Transcript',resume:'CV'});
 export const ALL_FILE_KINDS=Object.freeze({...FILE_KINDS,conduct:'ใบรับรองความประพฤติ'});
 export function validateApplicationFile(kind,file,studentNumber='') {
   const photo=kind==='photo',max=(photo?5:10)*1024*1024;

@@ -111,3 +111,28 @@ test('public reduced-motion overrides follow the base dropdown styles', () => {
   expect(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'))
     .toBeGreaterThan(css.lastIndexOf('.user-nav-dropdown-menu {'));
 });
+
+test('STUDENT navbar uses full_name from optional profileClient (e.g. TU auth session) and supports localOnly logout', async () => {
+  const container = document.querySelector('.auth-buttons');
+  const authClient = {
+    logout: jest.fn().mockResolvedValue({ localOnly: true }),
+    invalidateLocalSession: jest.fn().mockResolvedValue(),
+    getDisplayIdentity: jest.fn().mockResolvedValue(null)
+  };
+  const sessionClient = { loadSession: jest.fn().mockResolvedValue({ role: 'STUDENT' }) };
+  const profileClient = {
+    getOwnProfile: jest.fn().mockResolvedValue({
+      full_name: 'นาย ภูริณัฐ ทดสอบ',
+      institutional_email: 'purinat@dome.tu.ac.th'
+    })
+  };
+  navbar = createPublicNavbar({ container, authClient, sessionClient, profileClient });
+  await navbar.start();
+  expect(container.querySelector('.user-nav-name').textContent).toBe('นาย ภูริณัฐ ทดสอบ');
+  expect(container.querySelector('.dropdown-user-email').textContent).toBe('purinat@dome.tu.ac.th');
+
+  container.querySelector('#navLogoutBtn').click();
+  await flush();
+  expect(container.querySelector('.btn-login')).not.toBeNull();
+  expect(container.querySelector('.navbar-auth-status').textContent).toBe('ออกจากระบบแล้ว');
+});

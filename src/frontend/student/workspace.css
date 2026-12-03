@@ -179,7 +179,11 @@
 .student-editor-back { display: inline-flex; align-items: center; min-height: 36px; padding: 0; margin: 0 0 10px; border: 0; background: transparent; color: var(--shell-muted); font: inherit; font-size: .85rem; cursor: pointer; }
 .student-editor-state { padding: 3px 14px; background: #fff; border: 1px solid #bbc5d2; border-radius: 4px; color: var(--shell-ink); }
 .student-editor-save-state { display: inline-flex; align-items: center; gap: 8px; }
-.student-editor-save-state::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #a97519; }
+.student-editor-save-state::before, .application-save-controls [data-save-state]::before { content: ''; width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: #15803d; }
+[data-save-state][data-save-tone=saving]::before { background: #d97706; }
+[data-save-state][data-save-tone=saved]::before { background: #15803d; }
+[data-save-state][data-save-tone=error]::before { background: #dc2626; }
+.application-save-controls [data-save-state] { display: inline-flex; align-items: center; gap: 8px; }
 .student-editor-body { display: grid; grid-template-columns: 240px minmax(0,1fr); gap: 32px; padding-block: 24px 32px; }
 .student-editor-rail { min-width: 0; border-right: 1px solid var(--shell-line); padding-right: 24px; }
 .student-editor-rail > h2 { margin: 0 0 18px; font-size: .9rem; font-weight: 600; color: var(--shell-muted); }

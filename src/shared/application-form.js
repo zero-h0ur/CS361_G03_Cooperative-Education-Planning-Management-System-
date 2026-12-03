@@ -69,7 +69,7 @@ function expectedDocumentFormat(kind, studentNumber) {
   const id = typeof studentNumber === 'string' && studentNumber.trim() ? studentNumber.trim() : '<รหัสนักศึกษา>';
   if (kind === 'photo') return `${id}.jpg หรือ ${id}.png`;
   if (kind === 'resume') return `CV-${id}.pdf`;
-  if (kind === 'transcript') return `${id}.pdf`;
+  if (kind === 'transcript') return `Transcript-${id}.pdf`;
   if (kind === 'conduct') return `conduct-${id}.pdf`;
   return `${id}.pdf`;
 }
@@ -86,7 +86,7 @@ function validateDocumentFilename(kind, filename, studentNumber) {
   const escaped = escapeRegExp(id);
   let pattern;
   if (kind === 'photo') pattern = new RegExp(`^${escaped}\\.(?:jpe?g|png)$`, 'i');
-  else if (kind === 'transcript') pattern = new RegExp(`^${escaped}\\.pdf$`, 'i');
+  else if (kind === 'transcript') pattern = new RegExp(`^transcript-${escaped}\\.pdf$`, 'i');
   else if (kind === 'resume') pattern = new RegExp(`^cv-${escaped}\\.pdf$`, 'i');
   else if (kind === 'conduct') pattern = new RegExp(`^(?:conduct-)?${escaped}\\.pdf$`, 'i');
   else return { valid: false, expected };
