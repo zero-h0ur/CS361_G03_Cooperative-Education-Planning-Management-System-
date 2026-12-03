@@ -63,5 +63,5 @@
 | --- | --- | --- |
 | **RDS Multi-AZ + Extended Backup Retention** | ค่าใช้จ่ายเพิ่มขึ้น ~2 เท่าสำหรับ workload ช่วง pilot | เพิ่ม High Availability ข้าม AZ และกู้คืนย้อนหลังได้หลายวัน |
 | **RDS Proxy** | คิดค่าใช้จ่ายรายชั่วโมงตลอดเวลา; ปัจจุบันใช้ `DB_POOL_MAX=1` + Lambda reserved concurrency `30` แทน | ลด connection churn เมื่อขยายจำนวน concurrent users สูงขึ้น |
-| **NAT Gateway สำหรับ Lambda** | ค่าใช้จ่ายคงที่สูง (~US$30+/เดือน + data transfer); ปัจจุบันแยก `coed-tu-auth` ออกเป็น Split TU Broker | ลดความซับซ้อนของการเรียก external API จากใน VPC |
-| **ยอด AWS Billing จริงของทีม (Prod + Loadtest)** | *(รอเติมตัวเลขจริงจาก AWS Billing ของบัญชีกลุ่ม `130165494095`)* | ใช้สรุปต้นทุนจริงต่อเดือนในรายงาน Final V7 |
+| **NAT Gateway สำหรับ Lambda** | ค่าใช้จ่ายคงที่สูง (~US$32+/เดือน + data transfer); ปัจจุบันแยก `coed-tu-auth` ออกเป็น Split TU Broker | ลดความซับซ้อนของการเรียก external API จากใน VPC |
+| **ยอด AWS Billing จริง (พ.ย. 2569, `ap-southeast-2`, ก่อนหัก Credits)** | **รวม US$33.15** (RDS $21.46 [64.7%], VPC Endpoint $9.36 [28.2%], Secrets $2.22 [6.7%], Amplify $0.04, API GW $0.04, Cost Explorer $0.02, Lambda/Cognito/S3/CW $0.00; เหลือ Credits $124.84) | ฐาน Production ปกติ **$1.084/วัน (~$32.52/เดือน)**; Loadtest stack (17–18 พ.ย.) เพิ่มเพียง **+$0.76** และยืนยันหลังลบ (19–30 พ.ย. & หลัง 26 พ.ย.) กลับมา $1.084/วัน ($0.00 ค้าง) |
