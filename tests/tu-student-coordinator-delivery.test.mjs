@@ -44,7 +44,7 @@ test('TU Student to Cognito Coordinator: real HTTP, isolated PostgreSQL and leas
       }finally{bootstrap.release();}
     }else{
       await admin.query(`CREATE DATABASE ${schema}`);
-      db=new pg.Pool({connectionString:tempUrl.toString()});
+      db=new pg.Pool({connectionString:tempUrl.toString()});db.on('error',()=>{});
       for(const migration of readReviewedMigrations())await db.query(migration.sql);
       await db.query('CREATE TABLE schema_migrations(version text PRIMARY KEY,checksum text NOT NULL)');
     }
@@ -52,7 +52,7 @@ test('TU Student to Cognito Coordinator: real HTTP, isolated PostgreSQL and leas
     let grants=readFileSync(new URL('../src/db/operations/v3-runtime-grants.sql',import.meta.url),'utf8').replace(/^\\set[^\n]*\n/m,'').replaceAll('coed_app',role);
     if(observed)grants=grants.replaceAll('public.',schema+'.').replaceAll('SCHEMA public','SCHEMA '+schema).replaceAll("'public'","'"+schema+"'");
     await db.query(grants);
-    runtime=observed?new pg.Pool({connectionString:url,options:`-c search_path=${schema},public -c role=${role}`}):new pg.Pool({connectionString:tempUrl.toString(),options:`-c role=${role}`});
+    runtime=observed?new pg.Pool({connectionString:url,options:`-c search_path=${schema},public -c role=${role}`}):new pg.Pool({connectionString:tempUrl.toString(),options:`-c role=${role}`});runtime.on('error',()=>{});
     await t.test('runtime schema and privileges match the selected migration lineage',async()=>{
       assert.equal((await runtime.query('SELECT current_user AS role')).rows[0].role,role);
       assert.equal((await db.query("SELECT to_regclass(current_schema() || '.phase1_academic_reviews') IS NOT NULL AS ready")).rows[0].ready,!observed);
@@ -301,7 +301,7 @@ test('TU Student to Cognito Coordinator: real HTTP, isolated PostgreSQL and leas
       assert.equal(receipt.coordinator_id_at_send,outsider);
     });
   } finally {
-    if(server)await new Promise(resolve=>server.close(resolve));connection?.release();await runtime?.end();await db?.end();
+    if(server){server.closeAllConnections?.();await new Promise(resolve=>server.close(resolve));}connection?.release();await runtime?.end();await db?.end();
     if(observed)await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);else await admin.query(`DROP DATABASE IF EXISTS ${schema} WITH (FORCE)`);
     await admin.query(`DROP ROLE IF EXISTS ${role}`);await admin.end();
   }

@@ -17,10 +17,10 @@ test('private issuer uses exact ownership and an actual SELECT-only PostgreSQL r
     .replaceAll('coed_tu_login',role);
   try{
     await owner.query('CREATE DATABASE '+tempDb);
-    db=new pg.Pool({connectionString:tempUrl.toString()});
+    db=new pg.Pool({connectionString:tempUrl.toString()});db.on('error',()=>{});
     for(const m of readReviewedMigrations())await db.query(m.sql);
     await db.query(sql);await db.query(sql);
-    runtime=new pg.Pool({connectionString:tempUrl.toString(),options:`-c role=${role}`});
+    runtime=new pg.Pool({connectionString:tempUrl.toString(),options:`-c role=${role}`});runtime.on('error',()=>{});
     const user=randomUUID(),student=randomUUID(),link=randomUUID(),subject='9900000001';
     await db.query("INSERT INTO users(id,role) VALUES($1,'STUDENT')",[user]);
     await db.query(`INSERT INTO students(id,user_id,anonymous_ref,student_number,full_name,institutional_email,department,program,major,academic_year,enrollment_status,source,visibility,data_status)
