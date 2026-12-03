@@ -4,6 +4,20 @@
 
 Recorded: **2026-11-17, Asia/Bangkok**. Scope: Ronnakrit's local preparation only. Source baseline `791ed1e32b96384843847f92c3b8b35959b5d41f` plus the uncommitted loadtest-tool changes described in [the runbook](loadtest-rds-preparation.md). This is not a named released commit, genuine Cognito acceptance, AWS deployment snapshot or benchmark result.
 
+## V5 #194 local repeat verification
+
+วันที่ **2026-12-03 ตามเวลาไทย** ตรวจสำหรับ [Issue #194](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/issues/194) จากไฟล์ที่แยกด้วย `git archive` ของ commit `c22afa21cf701e03f844c6541846c89243344884` โดยใช้ Node.js **22.23.4**, `npm ci --offline --no-audit --no-fund` และ Docker image `postgres:16-alpine` ที่รัน **PostgreSQL 16.15** ในเครื่อง
+
+| คำสั่งที่รัน | ผล |
+| --- | --- |
+| `npm run test:loadtest` | 71 ผ่าน, 0 ล้มเหลว, 0 skip ครอบคลุมการตรวจ fixture, guard, การแพ็ก และ smoke แบบ mock |
+| `npm run test:loadtest:db` บน Docker สองรอบ | รอบแรก 12/12 และรอบที่สอง 12/12 ผ่าน, 0 skip ทั้งสองรอบ ใช้ container คนละตัวและยืนยันว่าลบออกแล้ว |
+| เรียกคำสั่งสองรอบตาม [README](../../scripts/loadtest/README.md#ทำซ้ำฐานทดสอบ-postgresql-16-ในเครื่อง) | ทั้งสองรอบผ่าน 12/12, 0 skip และตรวจว่า container ถูกลบหลังแต่ละรอบ |
+
+เคสฐานทดสอบตรวจว่าลง schema และข้อมูลสังเคราะห์ใหม่ได้ทั้งสองรอบ มีบริษัทตัวอย่าง 400 แห่งและนักศึกษาจำลอง 10 คน บันทึกแผนแล้ว version และ audit สอดคล้องกัน และการ Apply ซ้ำบนฐานที่เตรียมแล้วไม่สร้างข้อมูลซ้ำ การ smoke ใช้ Lambda handler ในเครื่องกับ PostgreSQL จริงและ Gateway claims จำลอง
+
+หลักฐาน AWS ใช้ผลรอบเดิมจาก [PR #182](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/pull/182), [ผลรัน Module 10](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/issues/181#issuecomment-6972929844) และ [ผลตรวจหลังลบทรัพยากร](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/issues/181#issuecomment-7028092264) รอบนี้ยืนยันการสร้างฐานและทดสอบซ้ำในเครื่อง ส่วน Log ต้นฉบับ `stack-up.sh` และผลสร้างซ้ำของชุด Lambda/API Gateway/CloudWatch บน AWS ยังไม่มีในหลักฐานที่ตรวจ
+
 ## Main integration and CI follow-up — 2026-11-18
 
 The current branch `chore/loadtest-rds-preparation` was fast-forwarded from

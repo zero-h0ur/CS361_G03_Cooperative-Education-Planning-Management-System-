@@ -6,6 +6,58 @@
 - **ผลการทดสอบในคาบ (18 พ.ย. 2569):** [issue #181](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/issues/181)
 - **สถานะ:** ลบชุดทดสอบครบแล้ว (18–20 พ.ย. 2569) ดูเช็กลิสต์ท้ายไฟล์ ถ้าจะทดสอบใหม่ต้องสร้าง RDS ทดสอบ, secret และผู้ใช้ Cognito ใหม่ก่อน
 
+## ขอบเขต Automation สำหรับ V5
+
+| ส่วน | วิธีทำซ้ำ |
+| --- | --- |
+| Application stack บน AWS | [stack-up.sh](stack-up.sh) สร้าง IAM role ของชุดทดสอบ, Lambda, HTTP API พร้อม JWT authorizer และ CloudWatch Dashboard จากรุ่นและการตั้งค่าที่อ่านจากระบบจริง ณ เวลารัน [stack-down.sh](stack-down.sh) ลบทรัพยากรที่สคริปต์บันทึกไว้ตามรายการในไฟล์สถานะ |
+| ฐานข้อมูล เครือข่ายและตัวตน | ผู้ดูแลเตรียม RDS และ Secret สำหรับทดสอบ เครือข่ายและ security groups ที่แยกสำหรับทดสอบ พร้อมบัญชี Cognito ทดสอบตาม [runbook](../../docs/operations/loadtest-rds-preparation.md) ส่วนการเตรียม schema และข้อมูลสังเคราะห์ใช้เครื่องมือที่ระบุใน runbook |
+| การตรวจซ้ำในเครื่อง/CI | คำสั่งด้านล่างและ [GitHub Actions workflow](../../.github/workflows/v4-verification.yml) สร้าง PostgreSQL 16 ชั่วคราว ลง schema และข้อมูลสังเคราะห์ แล้วตรวจการอ่านบริษัทและอ่าน/บันทึกแผนผ่าน Lambda handler ในเครื่อง |
+
+ชุด Module 10 ใช้ Bash และ AWS CLI เพื่อบันทึกขั้นตอนจากสภาพแวดล้อมที่มีอยู่และสร้างเฉพาะชุดที่ใช้ในคาบ ทางเลือกอย่าง CloudFormation จะจัดการทรัพยากรและ lifecycle เป็น stack เดียวได้ แต่ต้องนิยามค่าที่ปัจจุบันอ่านจาก Lambda alias และ API ที่มีอยู่ก่อน สคริปต์ปัจจุบันจึงต้องตรวจรุ่นต้นทาง การเข้ากันได้กับ schema ทดสอบ และค่าที่อ้างถึงบริการอื่นก่อนรันแต่ละครั้ง
+
+## ทำซ้ำฐานทดสอบ PostgreSQL 16 ในเครื่อง
+
+ใช้ Node.js 22, Docker และ image `postgres:16-alpine` ตาม CI รันจาก root ของ repo หลัง `npm ci` ตัวอย่างนี้สร้าง container ใหม่คนละตัวสำหรับแต่ละรอบ ใช้ข้อมูลสังเคราะห์และพอร์ตว่างบน `127.0.0.1` เท่านั้น เวลารันต้องมี Docker image ในเครื่องแล้ว
+
+```bash
+coed_test_round() (
+  set -euo pipefail
+  coed_test_id=$(docker run --pull=never --detach --rm \
+    -p 127.0.0.1::5432 --tmpfs /var/lib/postgresql/data \
+    -e POSTGRES_USER=postgres -e POSTGRES_DB=coed_loadtest_test \
+    -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine)
+  trap 'docker stop --time 5 "$coed_test_id" >/dev/null' EXIT
+
+  coed_test_ready=0
+  for coed_test_try in {1..25}; do
+    if docker exec "$coed_test_id" pg_isready -h 127.0.0.1 -U postgres -d coed_loadtest_test >/dev/null 2>&1; then
+      coed_test_ready=1
+      break
+    fi
+    sleep 1
+  done
+  test "$coed_test_ready" = 1
+  coed_test_version=$(docker exec "$coed_test_id" psql -h 127.0.0.1 -U postgres \
+    -d coed_loadtest_test -Atc 'SHOW server_version_num')
+  test "$((coed_test_version / 10000))" = 16
+  coed_test_addr=$(docker port "$coed_test_id" 5432/tcp)
+  case "$coed_test_addr" in 127.0.0.1:[0-9]*) ;; *) exit 1 ;; esac
+
+  NODE_ENV=test LOADTEST_PREP_DISPOSABLE=true \
+    LOADTEST_PREP_TEST_DATABASE_URL="postgres://postgres@$coed_test_addr/coed_loadtest_test" \
+    npm run test:loadtest:db
+
+  docker stop --time 5 "$coed_test_id" >/dev/null
+  trap - EXIT
+  test -z "$(docker ps -aq --filter "id=$coed_test_id")"
+)
+
+coed_test_round && coed_test_round
+```
+
+ให้ตรวจว่าแต่ละรอบผ่านทุกกรณีและไม่มี skip ส่วนการตรวจสิทธิ์ระหว่างบทบาทใช้ Gateway claims จำลอง ดู [ผลทำซ้ำ V5 และข้อจำกัด](../../docs/operations/loadtest-preparation-verification.md#v5-194-local-repeat-verification).
+
 ## ค่าของระบบจริง (17 พ.ย. 2569)
 
 | รายการ | ค่า |
@@ -33,16 +85,24 @@
 
 ## สร้าง / ลบ
 
+สำหรับรอบ AWS ที่ได้รับอนุมัติ ให้ตรวจบัญชีและภูมิภาค รุ่นของ alias `live` และ schema ของ RDS ทดสอบก่อน สคริปต์คัดลอก environment ของ Lambda ต้นทางหลายค่า ผู้ดูแลจึงต้องตรวจปลายทางทุกบริการที่การตั้งค่านั้นอ้างถึงและยืนยันว่าใช้กับชุดทดสอบได้ ระบุ `TEST_LAMBDA_SG` ของชุดทดสอบทุกครั้ง เพราะถ้าเว้นไว้สคริปต์จะใช้ security group ของ Lambda ต้นทาง
+
 ```bash
+umask 077
 aws login --profile coed-v4 --region ap-southeast-2
-TEST_DB_HOST=<endpoint> TEST_DB_SECRET_ARN=<arn> TEST_DB_NAME=<ชื่อฐาน> TEST_LAMBDA_SG=<sg ของ Lambda ทดสอบ> \
+: "${TEST_DB_HOST:?ตั้ง endpoint ของ RDS ทดสอบ}"
+: "${TEST_DB_SECRET_ARN:?ตั้ง ARN ของ Secret ทดสอบ}"
+: "${TEST_DB_NAME:?ตั้งชื่อฐานทดสอบ}"
+: "${TEST_LAMBDA_SG:?ตั้ง security group ของ Lambda ทดสอบ}"
+TEST_DB_HOST="$TEST_DB_HOST" TEST_DB_SECRET_ARN="$TEST_DB_SECRET_ARN" \
+  TEST_DB_NAME="$TEST_DB_NAME" TEST_LAMBDA_SG="$TEST_LAMBDA_SG" \
   bash scripts/loadtest/stack-up.sh
-bash scripts/loadtest/stack-down.sh
 ```
 
 - ค่าเพิ่มเติมที่ตั้งได้: `TEST_DB_USER` (ค่าเริ่มต้น `coed_app`), `TEST_DB_PORT` (5432), `TEST_RESERVED_CONCURRENCY` (ค่าเริ่มต้นเท่ากับ `coed-api` ตัวจริง)
 - `stack-up.sh` ไม่ยอมรันถ้า host หรือ secret ตรงกับระบบจริง และ `stack-down.sh` ต้องพิมพ์ `yes` ยืนยันก่อนลบ
-- ไฟล์ชั่วคราว (state) อยู่ใน `tmp/loadtest/` ซึ่งไม่เข้า git
+- ตั้งค่า ARN และปลายทางทดสอบใน shell ที่ใช้รัน เก็บรหัสผ่านฐานใน Secrets Manager เก็บ token สำหรับ smoke ในไฟล์ที่ผู้รันอ่านได้คนเดียว และใช้ `--token-file` ตาม [คู่มือสคริปต์ smoke](smoke.mjs) ไฟล์สถานะและ configuration ชั่วคราวใน `tmp/loadtest/` อาจมีค่าจากระบบต้นทางและเป็นไฟล์ส่วนตัว
+- เก็บผลรันที่ตัดข้อมูลบัญชีและค่าลับแล้ว พร้อม commit หรือ Lambda version ต้นทางและผล smoke ของ list, detail และ draft บน API ทดสอบ หลังทดสอบให้ใช้ `bash scripts/loadtest/stack-down.sh` กับไฟล์สถานะของรอบนั้นและตรวจรายการทรัพยากรกลับ โดย RDS, Secrets และ Cognito ใช้ขั้นตอนของเจ้าของทรัพยากรแยกต่างหาก
 
 ## Token ของบัญชีทดสอบ
 
