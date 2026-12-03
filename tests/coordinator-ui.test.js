@@ -294,3 +294,32 @@ test('schedule page allows Coordinator to create a new round, retries safely wit
  expect(find(root,'+ เพิ่มรอบรับสมัครใหม่').disabled).toBe(false);
  expect(root.textContent).toContain('สร้างรอบรับสมัครใหม่แล้ว: CO-ED 2569/2 · รอบรับสมัครสหกิจศึกษา');
 });
+
+test('schedule overview and intake reference fields stay synced with top intake-control updates',async()=>{
+ let intakeState={mode:'SCHEDULED',version:2,is_open:true,opens_at:'2026-12-03T08:00:00Z',closes_at:'2026-12-10T16:00:00Z'};
+ const {root}=await setup({page:'schedule',wrap:req=>async(path,options)=>{
+  if(path.includes('/intake/')){
+   if(options?.method==='POST'){
+    intakeState={mode:options.body.mode,version:3,is_open:true,opens_at:options.body.opens_at,closes_at:options.body.closes_at};
+   }
+   return {cycle_id:'c1',cycle_name:'รอบ 2569/1',can_control:true,control:intakeState,history:[]};
+  }
+  const res=await req(path,options);
+  if(path.includes('/schedules/'))return {...res,can_edit:false,can_edit_review:true,intake:intakeState};
+  return res;
+ }});
+ const overview=root.querySelector('.coord-schedule-overview');
+ expect(overview.textContent).not.toContain('ใช้สถานะรับสมัครจากแผงด้านบน');
+ expect(overview.textContent).toContain('15:00');
+ const intakeForm=root.querySelector('.coord-intake-form');
+ const [openInp,closeInp]=intakeForm.querySelectorAll('input[type=datetime-local]');
+ openInp.value='2026-12-05T10:30';closeInp.value='2026-12-15T18:00';
+ openInp.dispatchEvent(new Event('input',{bubbles:true}));closeInp.dispatchEvent(new Event('input',{bubbles:true}));
+ intakeForm.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+ find(root.querySelector('dialog'),'ยืนยันเปลี่ยนการรับสมัคร').click();await flush();
+ expect(overview.textContent).toContain('10:30');expect(overview.textContent).toContain('18:00');
+ expect(root.querySelector('[data-schedule-field=opens_at][type=date]').value).toBe('2026-12-05');
+ expect(root.querySelector('[data-schedule-field=opens_at][type=time]').value).toBe('10:30');
+ expect(root.querySelector('[data-schedule-field=closes_at][type=date]').value).toBe('2026-12-15');
+ expect(root.querySelector('[data-schedule-field=closes_at][type=time]').value).toBe('18:00');
+});
