@@ -268,3 +268,29 @@ test('shared Coordinator table captions remain semantic without occupying the mo
  const css=require('node:fs').readFileSync(require('node:path').join(__dirname,'../src/frontend/coordinator/workspace.css'),'utf8');
  expect(css).toMatch(/\.coord-table > caption\.shell-sr-only\s*\{[^}]*clip-path:inset\(50%\)/);
 });
+
+test('schedule page allows Coordinator to create a new round, retries safely with same operation_id, selects the created round, and re-enables header controls',async()=>{
+ let fail=true;const captured=[];const newId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ const {root}=await setup({page:'schedule',wrap:req=>async(path,options)=>{
+  if(path.endsWith('/rounds') && options?.method==='POST'){
+   captured.push(options.body);
+   if(fail)throw new Error('Network timeout');
+   return {id:newId,cycle_id:newId,name:options.body.name,academic_year:options.body.academic_year,semester:options.body.semester,status:'OPEN',mode:options.body.mode};
+  }
+  return req(path,options);
+ }});
+ const openBtn=find(root,'+ เพิ่มรอบรับสมัครใหม่');expect(openBtn).not.toBeNull();openBtn.click();
+ const modal=root.querySelector('dialog');expect(modal).not.toBeNull();
+ const nameInput=modal.querySelector('input[type=text]');nameInput.value='CO-ED 2569/2 · รอบรับสมัครสหกิจศึกษา';
+ const form=modal.querySelector('form');
+ form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await flush();
+ expect(nameInput.value).toBe('CO-ED 2569/2 · รอบรับสมัครสหกิจศึกษา');expect(modal.textContent).toContain('ข้อมูลที่กรอกยังอยู่');
+ fail=false;form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await flush();
+ expect(root.querySelector('dialog')).toBeNull();
+ expect(captured).toHaveLength(2);expect(captured[0].operation_id).toBe(captured[1].operation_id);
+ const picker=root.querySelector('.coord-cycle');
+ expect(picker.value).toBe(newId);
+ expect(picker.disabled).toBe(false);
+ expect(find(root,'+ เพิ่มรอบรับสมัครใหม่').disabled).toBe(false);
+ expect(root.textContent).toContain('สร้างรอบรับสมัครใหม่แล้ว: CO-ED 2569/2 · รอบรับสมัครสหกิจศึกษา');
+});
