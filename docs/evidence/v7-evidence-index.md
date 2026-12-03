@@ -30,3 +30,12 @@
 | ผล Before–After จาก #195 และวิธีคำนวณผลลด CPU ประมาณ 2.52 CPU-seconds ต่อ 1,000 คำขอสำเร็จบนชุดทดสอบในเครื่อง | [รายงานต้นทุน V6-02](../operations/issue-196-directory-cost.md#ผลวัดทรัพยากร-beforeafter) · [ผลดิบ #195](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/blob/7f568dcc430a723da02e4fb84b37d4d4d144d0ae/docs/operations/evidence/issue-195/before-after.json) |
 | ยอดบัญชีโครงการ พ.ย. 2569 ก่อนเครดิต **33.15 USD** หลังเครดิต **0.00 USD** วิธีตรวจยอด และข้อจำกัดของข้อมูลรายทรัพยากร | [บันทึกยอด AWS](../operations/issue-196-directory-cost.md#ค่า-aws-ที่บันทึกไว้) |
 | การตีความต้นทุน RDS, Lambda และ API Gateway พร้อมข้อแลกเปลี่ยนด้าน latency | [ผลต่อค่าบริการและข้อแลกเปลี่ยน](../operations/issue-196-directory-cost.md#ผลต่อค่าบริการและข้อแลกเปลี่ยน) · [Issue #196](https://github.com/zero-h0ur/CS361_G03_Cooperative-Education-Planning-Management-System-/issues/196) |
+
+## V7 — Integrated Working System
+
+### E15 — ตรวจรับระบบรวมและวิธีทดลองสำหรับผู้ตรวจ
+
+| สิ่งที่ตรวจ | ลิงก์ |
+| --- | --- |
+| รุ่นที่ทีมตรวจ ผล End-to-End ของ Phase 1, Access Control และ Failure Handling แยกตามสภาพแวดล้อม | [คู่มือตรวจรับระบบรวม #197](v7-system-acceptance-and-evaluator-guide.md) · [ผลตรวจ TC1/TC2](v4-phase1-acceptance.md) |
+| วิธีเข้าระบบตามบทบาทและทดลองด้วยข้อมูลจำลองในเครื่อง | [วิธีทดลองสำหรับผู้ตรวจ](v7-system-acceptance-and-evaluator-guide.md#4-วิธีทดลองสำหรับผู้ตรวจ-evaluator-walkthrough) |
