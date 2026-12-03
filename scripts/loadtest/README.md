@@ -11,6 +11,7 @@
 | ส่วน | วิธีทำซ้ำ |
 | --- | --- |
 | Application stack บน AWS | [stack-up.sh](stack-up.sh) สร้าง IAM role ของชุดทดสอบ, Lambda, HTTP API พร้อม JWT authorizer และ CloudWatch Dashboard จากรุ่นและการตั้งค่าที่อ่านจากระบบจริง ณ เวลารัน [stack-down.sh](stack-down.sh) ลบทรัพยากรที่สคริปต์บันทึกไว้ตามรายการในไฟล์สถานะ |
+| Application stack ด้วย AWS SAM | [sam/template.yaml](sam/template.yaml) ประกาศชุดเดียวกันเป็น CloudFormation stack `coed-loadtest` สร้างด้วย [sam-up.sh](sam/sam-up.sh) และลบด้วย [sam-down.sh](sam/sam-down.sh) ดู [คู่มือ SAM](sam/README.md) |
 | ฐานข้อมูล เครือข่ายและตัวตน | ผู้ดูแลเตรียม RDS และ Secret สำหรับทดสอบ เครือข่ายและ security groups ที่แยกสำหรับทดสอบ พร้อมบัญชี Cognito ทดสอบตาม [runbook](../../docs/operations/loadtest-rds-preparation.md) ส่วนการเตรียม schema และข้อมูลสังเคราะห์ใช้เครื่องมือที่ระบุใน runbook |
 | การตรวจซ้ำในเครื่อง/CI | คำสั่งด้านล่างและ [GitHub Actions workflow](../../.github/workflows/v4-verification.yml) สร้าง PostgreSQL 16 ชั่วคราว ลง schema และข้อมูลสังเคราะห์ แล้วตรวจการอ่านบริษัทและอ่าน/บันทึกแผนผ่าน Lambda handler ในเครื่อง |
 

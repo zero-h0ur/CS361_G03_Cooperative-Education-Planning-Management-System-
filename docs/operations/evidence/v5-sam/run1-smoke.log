@@ -1,0 +1,17 @@
+Fri Dec  4 01:14:45 +07 2026
+v3 without token: 401
+{"error":{"code":"INTERNAL_ERROR","message":"Internal server error."}}
+directory: 500
+------------------------------------------------------------------------------------------------
+|                                      ListStackResources                                      |
++--------------------------------------------+------------------------------+------------------+
+|  LoadtestDashboard                         |  AWS::CloudWatch::Dashboard  |  CREATE_COMPLETE |
+|  LoadtestFunction                          |  AWS::Lambda::Function       |  CREATE_COMPLETE |
+|  LoadtestFunctionAuthenticatedV3Permission |  AWS::Lambda::Permission     |  CREATE_COMPLETE |
+|  LoadtestFunctionDirectoryDetailPermission |  AWS::Lambda::Permission     |  CREATE_COMPLETE |
+|  LoadtestFunctionDirectoryListPermission   |  AWS::Lambda::Permission     |  CREATE_COMPLETE |
+|  LoadtestFunctionRole                      |  AWS::IAM::Role              |  CREATE_COMPLETE |
+|  LoadtestHttpApi                           |  AWS::ApiGatewayV2::Api      |  CREATE_COMPLETE |
+|  LoadtestHttpApiApiGatewayDefaultStage     |  AWS::ApiGatewayV2::Stage    |  CREATE_COMPLETE |
+|  LoadtestLogGroup                          |  AWS::Logs::LogGroup         |  CREATE_COMPLETE |
++--------------------------------------------+------------------------------+------------------+

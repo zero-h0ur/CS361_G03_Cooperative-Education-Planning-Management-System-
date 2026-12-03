@@ -1,0 +1,40 @@
+
+==> ตรวจบัญชี region และของเดิม
+
+==> อ่านค่าของ coed-api:live และ API จริง
+ใช้โค้ดเวอร์ชัน 21, nodejs22.x, 256MB, timeout 28s, reserved concurrency 30
+security group ของ Lambda: sg-01157dbde4cba48ab (RDS ทดสอบต้องเปิดพอร์ต 5432 ให้ security group นี้)
+
+==> ดาวน์โหลดโค้ด coed-api:live
+
+==> ตรวจ template
+/opt/homebrew/Cellar/aws-sam-cli/1.174.1/libexec/lib/python3.15/site-packages/OpenSSL/crypto.py:77: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+  dsa.DSAPrivateKey,
+/opt/homebrew/Cellar/aws-sam-cli/1.174.1/libexec/lib/python3.15/site-packages/OpenSSL/crypto.py:84: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+  dsa.DSAPublicKey,
+/Users/paponpatmeevon/Desktop/claude-CS361TermProject/sam/scripts/loadtest/sam/template.yaml is a valid SAM Template
+
+==> อัปโหลดโค้ดและ deploy stack coed-loadtest
+/opt/homebrew/Cellar/aws-sam-cli/1.174.1/libexec/lib/python3.15/site-packages/OpenSSL/crypto.py:77: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+  dsa.DSAPrivateKey,
+/opt/homebrew/Cellar/aws-sam-cli/1.174.1/libexec/lib/python3.15/site-packages/OpenSSL/crypto.py:84: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+  dsa.DSAPublicKey,
+
+	File with same data already exists at a15ed1a6d123b4396e842934ededdce9, skipping upload
+
+Waiting for changeset to be created..
+Waiting for stack create/update to complete
+Successfully created/updated stack - coed-loadtest
+
+==> เสร็จแล้ว
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+|                                                                              DescribeStacks                                                                               |
++-------------------------------+---------------+---------------------------------------------------------------------------------------------------------------------------+
+|          Description          |   OutputKey   |                                                        OutputValue                                                        |
++-------------------------------+---------------+---------------------------------------------------------------------------------------------------------------------------+
+|                               |  FunctionName |  coed-api-loadtest                                                                                                        |
+|  Base URL of the test HTTP API|  ApiUrl       |  https://anwpszj1bd.execute-api.ap-southeast-2.amazonaws.com                                                              |
+|                               |  DashboardUrl |  https://ap-southeast-2.console.aws.amazon.com/cloudwatch/home?region=ap-southeast-2#dashboards/dashboard/coed-loadtest   |
++-------------------------------+---------------+---------------------------------------------------------------------------------------------------------------------------+
+ลองเรียก:   curl -s "https://anwpszj1bd.execute-api.ap-southeast-2.amazonaws.com/api/directory/companies?page=1&pageSize=5" | head -c 300
+ลบทั้งหมด:  bash scripts/loadtest/sam/sam-down.sh

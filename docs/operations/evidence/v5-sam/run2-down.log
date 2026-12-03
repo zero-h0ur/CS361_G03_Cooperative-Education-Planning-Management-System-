@@ -1,0 +1,18 @@
+ทรัพยากรที่จะลบ:
+--------------------------------------------------------------------------------------------------------
+|                                          ListStackResources                                          |
++-----------------------------+------------------------------------------------------------------------+
+|  AWS::CloudWatch::Dashboard |  coed-loadtest                                                         |
+|  AWS::Lambda::Function      |  coed-api-loadtest                                                     |
+|  AWS::Lambda::Permission    |  coed-loadtest-LoadtestFunctionAuthenticatedV3Permission-fC2lCeDKvGOj  |
+|  AWS::Lambda::Permission    |  coed-loadtest-LoadtestFunctionDirectoryDetailPermission-t6dmxgWIUAou  |
+|  AWS::Lambda::Permission    |  coed-loadtest-LoadtestFunctionDirectoryListPermission-MHZ2xuk4kGUF    |
+|  AWS::IAM::Role             |  coed-loadtest-LoadtestFunctionRole-WEYM7EXKrv3S                       |
+|  AWS::ApiGatewayV2::Api     |  anwpszj1bd                                                            |
+|  AWS::ApiGatewayV2::Stage   |  $default                                                              |
+|  AWS::Logs::LogGroup        |  /aws/lambda/coed-api-loadtest                                         |
++-----------------------------+------------------------------------------------------------------------+
+พิมพ์ yes เพื่อยืนยัน: ลบ stack coed-loadtest แล้ว
+ตรวจของเหลือ
+ไม่เหลือทรัพยากรของชุดทดสอบ
+อย่าลืมลบ RDS ทดสอบ secret และผู้ใช้ Cognito ทดสอบตามขั้นตอนใน README
