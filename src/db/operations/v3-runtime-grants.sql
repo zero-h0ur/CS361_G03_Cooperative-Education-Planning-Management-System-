@@ -87,6 +87,10 @@ BEGIN
       RAISE EXCEPTION 'Excess effective academic-review privileges remain; all ACL changes rolled back.';
     END IF;
   END IF;
+  IF to_regprocedure('public.create_coordinator_round(uuid,uuid,uuid,text,integer,integer,timestamp with time zone,timestamp with time zone)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION public.create_coordinator_round(UUID, UUID, UUID, TEXT, INTEGER, INTEGER, TIMESTAMPTZ, TIMESTAMPTZ) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.create_coordinator_round(UUID, UUID, UUID, TEXT, INTEGER, INTEGER, TIMESTAMPTZ, TIMESTAMPTZ) TO coed_app;
+  END IF;
 END
 $academic_acl$;
 

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createDisposablePublicDatabase } from './helpers/disposable-public-database.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID as id} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -8,14 +9,15 @@ import service from '../src/api/services/coordinator-workspace-service.js';
 const url=process.env.COORDINATOR_TEST_DATABASE_URL;
 test('review-only schedule under actual runtime grants: first setup, replay, concurrency, scope and atomic audit',{skip:!url},async t=>{
  const target=new URL(url);assert.ok(['127.0.0.1','localhost'].includes(target.hostname));assert.match(target.pathname,/_test$/);assert.notEqual(url,process.env.DATABASE_URL);
- const schema='coord_'+id().replaceAll('-',''),role='coord_runtime_'+id().replaceAll('-',''),admin=new pg.Pool({connectionString:url});let owner,runtime;
+ const role='coord_runtime_'+id().replaceAll('-',''),admin=new pg.Pool({connectionString:url});let database,owner,runtime;
  const flags=['COED_API_MAINTENANCE','COED_COORDINATOR_REVIEW_ENABLED','COED_INTAKE_PILOT','COED_INTAKE_AUDIENCE'],old=Object.fromEntries(flags.map(k=>[k,process.env[k]]));
  try{
-  await admin.query(`CREATE SCHEMA ${schema}`);owner=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public`});
+  database=await createDisposablePublicDatabase(admin,target,'review_schedule');
+  owner=new pg.Pool({connectionString:database.connectionString});
   for(const migration of readReviewedMigrations())await owner.query(migration.sql);
   await owner.query('CREATE TABLE schema_migrations(version text PRIMARY KEY,checksum text NOT NULL)');await admin.query(`CREATE ROLE ${role} NOLOGIN`);
-  const grants=readFileSync(new URL('../src/db/operations/v3-runtime-grants.sql',import.meta.url),'utf8').replace(/^\\set[^\n]*\n/m,'').replaceAll('public.',schema+'.').replaceAll('SCHEMA public','SCHEMA '+schema).replaceAll("'public'","'"+schema+"'").replaceAll('coed_app',role);
-  await owner.query(grants);runtime=new pg.Pool({connectionString:url,options:`-c search_path=${schema},public -c role=${role}`});
+  const grants=readFileSync(new URL('../src/db/operations/v3-runtime-grants.sql',import.meta.url),'utf8').replace(/^\\set[^\n]*\n/m,'').replaceAll('coed_app',role);
+  await owner.query(grants);runtime=new pg.Pool({connectionString:database.connectionString,options:`-c role=${role}`});
   const coord=id(),other=id(),members=[id(),id(),id()],cycle=id(),cohorts=[id(),id()];
   for(const [uid,r] of [[coord,'COORDINATOR'],[other,'COORDINATOR'],...members.map(m=>[m,'COMMITTEE'])])await owner.query('INSERT INTO users(id,role) VALUES($1,$2)',[uid,r]);
   await owner.query("INSERT INTO rounds(id,name,academic_year,semester,status,source,visibility,data_status) VALUES($1,'Synthetic review window',2569,1,'OPEN','synthetic','public','mock')",[cycle]);
@@ -69,5 +71,5 @@ test('review-only schedule under actual runtime grants: first setup, replay, con
    await owner.query("UPDATE rounds SET status='OPEN' WHERE id=$1",[cycle]);await owner.query('UPDATE selection_cohorts SET coordinator_id=$2 WHERE id=$1',[cohorts[1],other]);
    assert.equal((await review.getSchedule(actor,cycle)).can_edit_review,false);await assert.rejects(review.saveReviewSchedule(actor,cycle,body(3)),e=>e.statusCode===403);
   });
- }finally{for(const key of flags)if(old[key]===undefined)delete process.env[key];else process.env[key]=old[key];await runtime?.end();await owner?.end();await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);await admin.query(`DROP ROLE IF EXISTS ${role}`);await admin.end();}
+ }finally{for(const key of flags)if(old[key]===undefined)delete process.env[key];else process.env[key]=old[key];await runtime?.end();await owner?.end();await database?.drop();await admin.query(`DROP ROLE IF EXISTS ${role}`);await admin.end();}
 });

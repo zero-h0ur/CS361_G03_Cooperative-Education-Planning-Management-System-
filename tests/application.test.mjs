@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createDisposablePublicDatabase } from './helpers/disposable-public-database.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
 import {readFile,readdir,mkdtemp,rm} from 'node:fs/promises';
@@ -175,17 +176,14 @@ test('Phase 1 PostgreSQL + real private bytes: isolated application lifecycle an
   assert.ok(['localhost','127.0.0.1'].includes(url.hostname));
   assert.match(url.pathname,/^\/coed_(?:v4_application|v3)_test$/);
   assert.equal(process.env.NODE_ENV,'test');
-  const admin=new Pool({connectionString:url.href}),schema='app_'+randomUUID().replaceAll('-','');
+  const admin=new Pool({connectionString:url.href});
   const role='app_role_'+randomUUID().replaceAll('-','');
-  const directory=await mkdtemp(join(tmpdir(),'coed-application-test-'));let pool,runtime;
+  const directory=await mkdtemp(join(tmpdir(),'coed-application-test-'));let database,pool,runtime;
   try{
-    await admin.query(`CREATE SCHEMA "${schema}"`);
-    const c=await admin.connect();
-    try{await c.query(`SET search_path TO "${schema}",public`);
-      for(const name of (await readdir(new URL('../src/db/migrations/',import.meta.url))).filter(x=>x.endsWith('.sql')).sort())
-        await c.query(await readFile(new URL('../src/db/migrations/'+name,import.meta.url),'utf8'));
-    }finally{await c.query('RESET search_path');c.release();}
-    pool=new Pool({connectionString:url.href,options:`-c search_path=${schema},public`,max:10});
+    database=await createDisposablePublicDatabase(admin,url,'application');
+    pool=new Pool({connectionString:database.connectionString,max:10});
+    for(const name of (await readdir(new URL('../src/db/migrations/',import.meta.url))).filter(x=>x.endsWith('.sql')).sort())
+      await pool.query(await readFile(new URL('../src/db/migrations/'+name,import.meta.url),'utf8'));
     const q=(s,p=[])=>pool.query(s,p);
     const student=randomUUID(),sid=randomUUID(),other=randomUUID(),otherSid=randomUUID(),coordinator=randomUUID(),outside=randomUUID(),cycle=randomUUID(),cycle2=randomUUID();
     const members=[randomUUID(),randomUUID(),randomUUID()];
@@ -419,12 +417,12 @@ test('Phase 1 PostgreSQL + real private bytes: isolated application lifecycle an
     });
     await t.test('production-equivalent least privileges can save and upload, but cannot forge verified metadata',async()=>{
       await admin.query(`CREATE ROLE "${role}" NOLOGIN`);
-      // Execute the checked-in policy against this test schema/role, not public data.
+      // Exercise the checked-in grants with the disposable database's runtime role.
       await q('CREATE TABLE schema_migrations(version text PRIMARY KEY,checksum char(64))');
       const grants=(await readFile(new URL('../src/db/operations/v3-runtime-grants.sql',import.meta.url),'utf8'))
-        .replace(/^\\set[^\n]*\n/m,'').replaceAll('public.',`"${schema}".`).replaceAll('SCHEMA public',`SCHEMA "${schema}"`).replaceAll('coed_app',role);
+        .replace(/^\\set[^\n]*\n/m,'').replaceAll('coed_app',role);
       await q(grants);
-      runtime=new Pool({connectionString:url.href,options:`-c search_path=${schema},public -c role=${role}`});
+      runtime=new Pool({connectionString:database.connectionString,options:`-c role=${role}`});
       const svc=new ApplicationService({pool:runtime,documentStore:store});
       let draft=(await svc.list(actor)).find(x=>x.cycle_id===cycle2);
       draft=await svc.save(actor,draft.id,{operation_id:randomUUID(),expected_version:draft.version,expected_policy_id:null,payload:{contact_address:'ACL test'}});
@@ -471,8 +469,7 @@ test('Phase 1 PostgreSQL + real private bytes: isolated application lifecycle an
     });
   }finally{
     await runtime?.end();await pool?.end();
-    // Only the randomly named schema and temporary directory created by this test.
-    await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await database?.drop();
     await admin.query(`DROP ROLE IF EXISTS "${role}"`);await admin.end();
     await rm(directory,{recursive:true,force:true});
   }
